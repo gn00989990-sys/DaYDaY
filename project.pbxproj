@@ -1,0 +1,224 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = { };
+	objectVersion = 56;
+	objects = {
+
+		D65C59689B52321290E421D4 /* DaYDaYApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9549A8F34249D879A9B7DCCC /* DaYDaYApp.swift */; };
+		805A6232D3EC900D44609D82 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74A5E9BA8482415525970AE5 /* Models.swift */; };
+		FFA9AE296341F0EC1BEE6DED /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0836E7EB2445B46FDE6FB186 /* Store.swift */; };
+		511C94035F7D5C332E8485C0 /* CalendarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 701B041DBEB8D4CE5A9E7FCB /* CalendarView.swift */; };
+		3218FC57D1A5E584CB263C70 /* MoneyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94BEDA0ED4D08FA147F09B1F /* MoneyView.swift */; };
+		269659CDD6E2A61A880DD054 /* WeatherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF30824156ABF84DD637EB2A /* WeatherView.swift */; };
+		02280F2AE248526A2A428A75 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5444F3566E12A3458262568 /* SettingsView.swift */; };
+		68505890FAF7525B1BAF1FB7 /* AdsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 740D173B85A40081C4B512D1 /* AdsManager.swift */; };
+		7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */; };
+		A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
+		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 42D35BC73752536E532BE199 /* Assets.xcassets */; };
+		B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */; };
+		84E56D8F3365B99DE053B912 /* DaYDaY.app in Embed */ = {isa = PBXBuildFile; fileRef = F5BF48AA40CAD7891EB709FC /* DaYDaY.app */; };
+		9549A8F34249D879A9B7DCCC /* DaYDaYApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DaYDaYApp.swift; sourceTree = "<group>"; };
+		74A5E9BA8482415525970AE5 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		0836E7EB2445B46FDE6FB186 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		701B041DBEB8D4CE5A9E7FCB /* CalendarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarView.swift; sourceTree = "<group>"; };
+		94BEDA0ED4D08FA147F09B1F /* MoneyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoneyView.swift; sourceTree = "<group>"; };
+		CF30824156ABF84DD637EB2A /* WeatherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherView.swift; sourceTree = "<group>"; };
+		E5444F3566E12A3458262568 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		740D173B85A40081C4B512D1 /* AdsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdsManager.swift; sourceTree = "<group>"; };
+		D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
+		A14600022C00000000000002 /* WorldHolidays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldHolidays.swift; sourceTree = "<group>"; };
+		42D35BC73752536E532BE199 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7ECA4F52C504D53520A02786 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		F5BF48AA40CAD7891EB709FC /* DaYDaY.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DaYDaY.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		20F4BD606C0F6D1645AE4919 /* DaYDaY */ = {
+			isa = PBXGroup;
+			children = (
+				9549A8F34249D879A9B7DCCC /* DaYDaYApp.swift */,
+				74A5E9BA8482415525970AE5 /* Models.swift */,
+				0836E7EB2445B46FDE6FB186 /* Store.swift */,
+				701B041DBEB8D4CE5A9E7FCB /* CalendarView.swift */,
+				94BEDA0ED4D08FA147F09B1F /* MoneyView.swift */,
+				CF30824156ABF84DD637EB2A /* WeatherView.swift */,
+				E5444F3566E12A3458262568 /* SettingsView.swift */,
+				740D173B85A40081C4B512D1 /* AdsManager.swift */,
+				D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */,
+				A14600022C00000000000002 /* WorldHolidays.swift */,
+				42D35BC73752536E532BE199 /* Assets.xcassets */,
+				7ECA4F52C504D53520A02786 /* Info.plist */,
+				40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */,
+			);
+			path = DaYDaY;
+			sourceTree = "<group>";
+		};
+		2B731CEFC6751AAE0EC69B98 = {
+			isa = PBXGroup;
+			children = (
+				20F4BD606C0F6D1645AE4919 /* DaYDaY */,
+				F5BF48AA40CAD7891EB709FC /* DaYDaY.app */,
+			);
+			sourceTree = "<group>";
+		};
+		42AEFBAE01D2DFD981F7DA7D /* DaYDaY */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 78F9F84CE5380CF8657688F4 /* Build configuration list for PBXNativeTarget "DaYDaY" */;
+			buildPhases = (
+				0F78FE532035D122ED352DBA /* Sources */,
+				DAF6AA633395B1B76148E35B /* Frameworks */,
+				943E4BBD9B51C81965501BA3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DaYDaY;
+			productName = DaYDaY;
+			productReference = F5BF48AA40CAD7891EB709FC /* DaYDaY.app */;
+			productType = "com.apple.product-type.application";
+		};
+		46F86FAA6BBF9AC94A7E4595 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					42AEFBAE01D2DFD981F7DA7D = { CreatedOnToolsVersion = 15.0; };
+				};
+			};
+			buildConfigurationList = E21E7622AE83679A442CB89F /* Build configuration list for PBXProject "DaYDaY" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = ( en, Base, );
+			mainGroup = 2B731CEFC6751AAE0EC69B98;
+			productRefGroup = 2B731CEFC6751AAE0EC69B98;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				42AEFBAE01D2DFD981F7DA7D /* DaYDaY */,
+			);
+		};
+		0F78FE532035D122ED352DBA /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D65C59689B52321290E421D4 /* DaYDaYApp.swift in Sources */,
+				805A6232D3EC900D44609D82 /* Models.swift in Sources */,
+				FFA9AE296341F0EC1BEE6DED /* Store.swift in Sources */,
+				511C94035F7D5C332E8485C0 /* CalendarView.swift in Sources */,
+				3218FC57D1A5E584CB263C70 /* MoneyView.swift in Sources */,
+				269659CDD6E2A61A880DD054 /* WeatherView.swift in Sources */,
+				02280F2AE248526A2A428A75 /* SettingsView.swift in Sources */,
+				68505890FAF7525B1BAF1FB7 /* AdsManager.swift in Sources */,
+				7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */,
+				A14600012C00000000000001 /* WorldHolidays.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DAF6AA633395B1B76148E35B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		943E4BBD9B51C81965501BA3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
+		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */,
+				B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		13BC9EF2D3AA0E5CDD9FB529 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SWIFT_VERSION = 5.9;
+				VERSIONING_SYSTEM = "apple-generic";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		E1A08347EB474B2DD7669033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SWIFT_VERSION = 5.9;
+				VERSIONING_SYSTEM = "apple-generic";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		EACD6A27D34CB40AF181B70F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 129;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DaYDaY/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.126;
+				PRODUCT_BUNDLE_IDENTIFIER = com.siusang.dayday;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				VERSIONING_SYSTEM = "apple-generic";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		44340146C46784F0D7118E72 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 129;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DaYDaY/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 1.126;
+				PRODUCT_BUNDLE_IDENTIFIER = com.siusang.dayday;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.9;
+				VERSIONING_SYSTEM = "apple-generic";
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E21E7622AE83679A442CB89F /* Build configuration list for PBXProject "DaYDaY" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				13BC9EF2D3AA0E5CDD9FB529 /* Debug */,
+				E1A08347EB474B2DD7669033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		78F9F84CE5380CF8657688F4 /* Build configuration list for PBXNativeTarget "DaYDaY" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				EACD6A27D34CB40AF181B70F /* Debug */,
+				44340146C46784F0D7118E72 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+	};
+	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+}
