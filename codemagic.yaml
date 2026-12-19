@@ -9,14 +9,17 @@ workflows:
     name: DaYDaY iOS (TestFlight)
     instance_type: mac_mini_m2
     max_build_duration: 60
+    # TODO (Codemagic UI): create an App Store Connect integration named
+    # exactly "codemagic" (Teams > Integrations > App Store Connect),
+    # or rename below to match your integration name.
+    # NOTE: integrations belongs at WORKFLOW level, NOT inside environment
+    # (Codemagic rejects environment.integrations, and publishing
+    # auth: integration requires workflow.integrations.app_store_connect).
+    integrations:
+      app_store_connect: codemagic
     environment:
       xcode: latest
       cocoapods: default
-      # TODO (Codemagic UI): create an App Store Connect integration named
-      # exactly "codemagic" (Teams > Integrations > App Store Connect),
-      # or rename below to match your integration name.
-      integrations:
-        app_store_connect: codemagic
       vars:
         XCODE_PROJECT: "DaYDaY.xcodeproj"
         XCODE_SCHEME: "DaYDaY"
