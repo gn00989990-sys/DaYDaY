@@ -1,0 +1,83 @@
+# DaYDaY iOS — Codemagic CI packaging (synced to Android v1-126:
+# MARKETING_VERSION 1.126, CURRENT_PROJECT_VERSION 129)
+# IMPORTANT: put the CONTENTS of this pack at the ROOT of your git repo
+# (codemagic.yaml, DaYDaY.xcodeproj/, DaYDaY/ side by side), then connect
+# the repo in Codemagic. See CODEMAGIC-GUIDE.md (中文步驟).
+# No secrets in this file: signing keys / API keys live in Codemagic UI only.
+workflows:
+  ios-testflight:
+    name: DaYDaY iOS (TestFlight)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      xcode: latest
+      cocoapods: default
+      # TODO (Codemagic UI): create an App Store Connect integration named
+      # exactly "codemagic" (Teams > Integrations > App Store Connect),
+      # or rename below to match your integration name.
+      integrations:
+        app_store_connect: codemagic
+      vars:
+        XCODE_PROJECT: "DaYDaY.xcodeproj"
+        XCODE_SCHEME: "DaYDaY"
+        BUNDLE_ID: "com.siusang.dayday"
+        # TODO (Codemagic UI > Environment variables): set APP_ID to your
+        # App Store Connect numeric app id (App Information > Apple ID)
+        # so the build number auto-increments past the latest TestFlight
+        # build. Until then the fallback build number is 129.
+        # APP_ID: ""   # <- set in Codemagic UI, not here
+      # TODO (Codemagic UI > Environment variables, group "dayday_signing"):
+      #   CERTIFICATE_PRIVATE_KEY  = private key (.pem contents) for the
+      #                              distribution certificate Codemagic creates
+      # Add the group here after creating it:
+      # groups:
+      #   - dayday_signing
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: main
+          include: true
+    scripts:
+      - name: Set up code signing (automatic, via App Store Connect)
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID" \
+            --type IOS_APP_STORE \
+            --create
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: Set build number (latest TestFlight + 1, fallback 129)
+        script: |
+          cd "$CM_BUILD_DIR"
+          NEXT=129
+          if [ -n "$APP_ID" ]; then
+            LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_ID" 2>/dev/null || echo 128)
+            NEXT=$(($LATEST + 1))
+            if [ "$NEXT" -lt 129 ]; then NEXT=129; fi
+          fi
+          echo "Build number: $NEXT"
+          agvtool new-version -all "$NEXT"
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --project "$CM_BUILD_DIR/$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+      - $HOME/Library/Developer/Xcode/DerivedData/**/Build/**/*.dSYM
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        # TODO: rename to your TestFlight beta group, or remove beta_groups
+        # to only upload (you then add testers manually in App Store Connect).
+        beta_groups:
+          - Internal Testers
+        submit_to_app_store: false
+
+  # Android note: DaYDaY Android is a manual-build Java project (no Gradle),
+  # so there is deliberately NO Android workflow here. Release AAB is built
+  # locally in the Android project and uploaded to Play Console manually.
+  # Codemagic is used for iOS packaging only.
