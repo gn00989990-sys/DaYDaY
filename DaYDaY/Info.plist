@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key><string>DaYDaY</string>
+	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>LSRequiresIPhoneOS</key><true/>
+	<key>UILaunchScreen</key><dict/>
+	<key>UISupportedInterfaceOrientations</key>
+	<array><string>UIInterfaceOrientationPortrait</string></array>
+	<!-- Standard HTTPS only (weather / feedback / cloud OAuth): exempt
+	     from export-compliance documentation. -->
+	<key>ITSAppUsesNonExemptEncryption</key><false/>
+	<!-- Permission usage strings (Cantonese, matching Android copy intent).
+	     Declared ahead of the features so the first build that wires
+	     voice input / diary photos / App lock does not crash on the
+	     permission prompt; unused strings are harmless. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>DaYDaY 用你嘅大約位置顯示即時天氣同九天預告，位置唔會儲存或者傳送俾其他人。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DaYDaY 用咪高峰俾你用語音加事件同排更表，錄音只會即時轉做文字，唔會儲存。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DaYDaY 用語音辨識將你講嘅嘢轉做文字，方便你用語音加事件同排更表。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DaYDaY 用相簿俾你揀相放入日記、事件同記數收據，相片只會存喺你部機。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>DaYDaY 將你分享或者下載嘅日記圖儲存去相簿。</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>DaYDaY 用 Face ID 解鎖 App，保護你嘅排班同記數資料。</string>
+	<!-- No UIBackgroundModes: local event reminders use
+	     UNUserNotificationCenter, which needs no background mode.
+	     Add modes only if a future feature truly needs one
+	     (e.g. background fetch for cloud auto-sync) — App Review
+	     asks why each declared mode is used. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key><string>com.siusang.dayday.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array><string>dayday</string><string>com.googleusercontent.apps.580404959743-2llfi2kttt96l0amndei5s54m8frn049</string></array>
+		</dict>
+	</array>
+	<!-- AdMob (real ads disconnected in test mode, see AdsManager.swift):
+	     at formal launch add GADApplicationIdentifier with the real iOS
+	     App ID from AdMob, SKAdNetworkItems from Google's iOS docs, and
+	     NSUserTrackingUsageDescription if requesting ATT. Never put a
+	     placeholder/fake App ID here — the app crashes or misreports. -->
+</dict>
+</plist>

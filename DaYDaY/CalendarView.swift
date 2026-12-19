@@ -1,0 +1,1542 @@
+import SwiftUI
+import PhotosUI
+import UIKit
+
+enum HomeMode: String, CaseIterable {
+    case today, week, month, year
+    var label: String {
+        switch self {
+        case .today: return "今日"
+        case .week: return "今週"
+        case .month: return "今月"
+        case .year: return "今年"
+        }
+    }
+}
+
+// MARK: - Sharing helpers (share sheet; saving to Photos needs a usage
+// description key that lives in Info.plist, so route via the share sheet)
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
+}
+@MainActor
+func renderShareImage<V: View>(_ view: V) -> UIImage? {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 2
+    return renderer.uiImage
+}
+/// Downscale imported diary photos so the JSON store stays small
+func downscaledJPEG(_ data: Data, maxSide: CGFloat = 1024) -> Data {
+    guard let img = UIImage(data: data) else { return data }
+    let side = max(img.size.width, img.size.height)
+    guard side > maxSide else { return img.jpegData(compressionQuality: 0.8) ?? data }
+    let ratio = maxSide / side
+    let size = CGSize(width: img.size.width * ratio, height: img.size.height * ratio)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let out = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+        img.draw(in: CGRect(origin: .zero, size: size))
+    }
+    return out.jpegData(compressionQuality: 0.8) ?? data
+}
+
+struct CalendarView: View {
+    @EnvironmentObject var store: Store
+    @State private var mode: HomeMode = .month
+    @State private var month: Date = Date().dayStart
+    @State private var anchorDay: Date = Date().dayStart
+    @State private var year: Int = Calendar.hk.component(.year, from: Date())
+    @State private var selectedDay: Date? = nil
+    @State private var highlightShift: String? = nil
+    @State private var pinchScale: CGFloat = 1
+    @State private var didInitMode = false
+    @State private var showSearch = false
+    @State private var showVoice = false
+    @State private var shareItem: ShareItem? = nil
+
+    private var settings: AppSettings { store.data.settings }
+    private var ink: Color {
+        settings.autoTextColor ? Color(hex: settings.backgroundHex).readableTextColor : .primary
+    }
+    private func fs(_ n: CGFloat) -> CGFloat {
+        n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
+    }
+    private func gridDays(for monthDate: Date) -> [Date] {
+        let cal = Calendar.hk
+        let first = cal.date(from: cal.dateComponents([.year, .month], from: monthDate)) ?? monthDate
+        let weekday = cal.component(.weekday, from: first) // 1 Sun
+        let offset = (weekday - settings.weekStart + 7) % 7
+        let start = first.adding(days: -offset)
+        return (0..<42).map { start.adding(days: $0) }
+    }
+    private var weekdayNames: [String] {
+        let all = ["日", "一", "二", "三", "四", "五", "六"]
+        let s = settings.weekStart - 1
+        return (0..<7).map { all[(s + $0) % 7] }
+    }
+    private var title: String {
+        switch mode {
+        case .today:
+            let c = Calendar.hk.dateComponents([.year, .month, .day], from: anchorDay)
+            return "\(c.year ?? 0)年\(c.month ?? 0)月\(c.day ?? 0)日"
+        case .week:
+            return "今週"
+        case .month:
+            let c = Calendar.hk.dateComponents([.year, .month], from: month)
+            return "\(c.year ?? 0)年\(c.month ?? 0)月"
+        case .year:
+            return "\(year)年"
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 6) {
+                header
+                legendRow
+                Group {
+                    switch mode {
+                    case .today: todayView
+                    case .week: weekView
+                    case .month: monthView
+                    case .year: yearView
+                    }
+                }
+                .scaleEffect(pinchScale)
+                .animation(.easeInOut(duration: 0.25), value: mode)
+                if mode == .month { monthAffairs }
+                Spacer(minLength: 0)
+            }
+            .background(Color(hex: settings.backgroundHex).opacity(max(0.2, min(settings.homeAlpha, 1))))
+            .navigationBarHidden(true)
+            .gesture(pinchGesture)
+            .onAppear {
+                if !didInitMode {
+                    didInitMode = true
+                    mode = HomeMode(rawValue: settings.defaultHomeMode) ?? .month
+                }
+            }
+            .sheet(item: Binding(get: { selectedDay.map { DayID(date: $0) } },
+                                  set: { selectedDay = $0?.date })) { item in
+                DayView(date: item.date)
+            }
+            .sheet(isPresented: $showSearch) {
+                SearchView { day in selectedDay = day }
+            }
+            .sheet(isPresented: $showVoice) { VoiceAddView() }
+            .sheet(item: $shareItem) { item in ShareSheet(items: [item.image]) }
+        }
+    }
+
+    // v1-47 pinch: spread >1.25 zoom in a level, pinch <0.80 zoom out a level
+    private var pinchGesture: some Gesture {
+        MagnificationGesture()
+            .onChanged { v in pinchScale = min(1.15, max(0.85, v)) }
+            .onEnded { v in
+                pinchScale = 1
+                if v > 1.25 { zoomIn() }
+                else if v < 0.80 { zoomOut() }
+            }
+    }
+    private func zoomIn() {
+        withAnimation {
+            switch mode {
+            case .year:
+                month = Calendar.hk.date(from: DateComponents(year: year, month: Calendar.hk.component(.month, from: Date()))) ?? month
+                mode = .month
+            case .month, .week:
+                anchorDay = Date().dayStart
+                mode = .today
+            case .today: break
+            }
+        }
+    }
+    private func zoomOut() {
+        withAnimation {
+            switch mode {
+            case .today, .week:
+                month = anchorDay
+                mode = .month
+            case .month:
+                year = Calendar.hk.component(.year, from: month)
+                mode = .year
+            case .year: break
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Button { step(-1) } label: { Image(systemName: "chevron.left") }
+            Text(title).font(.system(size: fs(20), weight: .bold)).foregroundColor(ink)
+            Spacer()
+            Button { showSearch = true } label: { Text("🔍") }
+                .accessibilityLabel(store.t("search"))
+            Button { showVoice = true } label: { Text("🎙️") }
+                .accessibilityLabel(store.t("voice"))
+            Button {
+                if let img = renderShareImage(RosterShareCard(month: month).environmentObject(store)) {
+                    shareItem = ShareItem(image: img)
+                }
+            } label: { Text("📤") }
+                .accessibilityLabel("分享更表")
+            if mode != .today && mode != .month {
+                Button("↩") { goCurrent() }.font(.caption)
+            }
+            Menu(mode.label) {
+                ForEach(HomeMode.allCases, id: \.self) { m in
+                    Button(m.label) { withAnimation { mode = m } }
+                }
+            }
+            .font(.subheadline.bold())
+            Button { step(1) } label: { Image(systemName: "chevron.right") }
+        }
+        .padding(.horizontal)
+    }
+    private func step(_ n: Int) {
+        switch mode {
+        case .today: anchorDay = anchorDay.adding(days: n)
+        case .week: anchorDay = anchorDay.adding(days: 7 * n)
+        case .month: month = month.adding(months: n)
+        case .year: year += n
+        }
+    }
+    private func goCurrent() {
+        anchorDay = Date().dayStart
+        month = Date().dayStart
+        year = Calendar.hk.component(.year, from: Date())
+    }
+
+    private var legendRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if settings.shiftEnabled {
+                    ForEach(store.allShiftNames, id: \.self) { name in
+                        Text(store.shiftLabel(name))
+                            .font(.system(size: fs(12), weight: .bold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(store.shiftColor(name).opacity(highlightShift == name ? 1 : 0.25))
+                            .foregroundColor(highlightShift == name ? store.textColor(on: store.shiftColor(name)) : ink)
+                            .clipShape(Capsule())
+                            .onTapGesture { highlightShift = (highlightShift == name ? nil : name) }
+                    }
+                    Menu("排班顯示") {
+                        ForEach(1...4, id: \.self) { m in
+                            Button((settings.shiftDisplayMode == m ? "✓ " : "")
+                                   + ["", "1 圓圈首字", "2 全格＋字", "3 全格無字", "4 純排班大字"][m]) {
+                                store.data.settings.shiftDisplayMode = m
+                            }
+                        }
+                    }
+                    .font(.system(size: fs(12), weight: .bold))
+                }
+                NavigationLink { MoneyView() } label: { Text("🧮 \(store.t("money"))").font(.system(size: fs(12), weight: .bold)) }
+                NavigationLink { DiaryView(date: Date().dayStart) } label: { Text("📓 \(store.t("diary"))").font(.system(size: fs(12), weight: .bold)) }
+                NavigationLink { AnniversaryListView() } label: { Text("🎂 \(store.t("anniversary"))").font(.system(size: fs(12), weight: .bold)) }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private var weekdayHeader: some View {
+        HStack(spacing: 2) {
+            ForEach(weekdayNames, id: \.self) { w in
+                Text(w).font(.system(size: fs(12), weight: .bold)).frame(maxWidth: .infinity)
+                    .foregroundColor(w == "日" ? .red : (w == "六" ? .blue : ink))
+            }
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var monthView: some View {
+        VStack(spacing: 2) {
+            weekdayHeader
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+                ForEach(gridDays(for: month), id: \.self) { day in
+                    DayCell(day: day, inMonth: Calendar.hk.component(.month, from: day) == Calendar.hk.component(.month, from: month),
+                            highlightShift: highlightShift)
+                        .onTapGesture { selectedDay = day }
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            if v.translation.width < -40 { month = month.adding(months: 1) }
+            else if v.translation.width > 40 { month = month.adding(months: -1) }
+        })
+    }
+
+    // v1-47 year: 12 mini months, tap to enter month
+    private var yearView: some View {
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(1...12, id: \.self) { m in
+                    miniMonth(m)
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            if v.translation.width < -40 { year += 1 }
+            else if v.translation.width > 40 { year -= 1 }
+        })
+    }
+    private func miniMonth(_ m: Int) -> some View {
+        let monthDate = Calendar.hk.date(from: DateComponents(year: year, month: m, day: 1)) ?? Date()
+        let isCurrent = year == Calendar.hk.component(.year, from: Date())
+            && m == Calendar.hk.component(.month, from: Date())
+        return VStack(spacing: 2) {
+            Text("\(m)月").font(.caption.bold())
+                .foregroundColor(isCurrent ? Color(hex: settings.themeHex) : ink)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 1) {
+                ForEach(gridDays(for: monthDate), id: \.self) { day in
+                    let inMonth = Calendar.hk.component(.month, from: day) == m
+                    let isToday = day.key == Date().key
+                    Text(inMonth ? "\(Calendar.hk.component(.day, from: day))" : "")
+                        .font(.system(size: 8, weight: isToday ? .bold : .regular))
+                        .foregroundColor(isToday ? .red : ink)
+                        .frame(maxWidth: .infinity)
+                        .background(cellTint(day: day, inMonth: inMonth))
+                        .overlay(RoundedRectangle(cornerRadius: 3)
+                            .stroke(isToday ? Color.orange : Color.clear, lineWidth: 1))
+                }
+            }
+        }
+        .padding(6)
+        .background(Color(hex: settings.softHex).opacity(max(0.2, min(settings.homeAlpha, 1))))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .stroke(isCurrent ? Color(hex: settings.themeHex) : Color.clear, lineWidth: 2))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .onTapGesture {
+            withAnimation { month = monthDate; mode = .month }
+        }
+    }
+    private func cellTint(day: Date, inMonth: Bool) -> Color {
+        guard inMonth else { return .clear }
+        if store.holiday(on: day) != nil { return Color.red.opacity(0.18) }
+        guard settings.shiftEnabled else { return .clear }
+        return store.shiftColor(store.shift(on: day)).opacity(min(max(settings.shiftAlpha, 0), 0.35))
+    }
+
+    private var weekDays: [Date] {
+        let cal = Calendar.hk
+        let weekday = cal.component(.weekday, from: anchorDay)
+        let offset = (weekday - settings.weekStart + 7) % 7
+        let start = anchorDay.adding(days: -offset)
+        return (0..<7).map { start.adding(days: $0) }
+    }
+    private var weekView: some View {
+        VStack(spacing: 2) {
+            weekdayHeader
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
+                ForEach(weekDays, id: \.self) { day in
+                    DayCell(day: day, inMonth: true, highlightShift: highlightShift)
+                        .onTapGesture { selectedDay = day }
+                }
+            }
+            .padding(.horizontal, 4)
+        }
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            if v.translation.width < -40 { anchorDay = anchorDay.adding(days: 7) }
+            else if v.translation.width > 40 { anchorDay = anchorDay.adding(days: -7) }
+        })
+    }
+
+    private var todayView: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DayCell(day: anchorDay, inMonth: true, highlightShift: highlightShift)
+                .frame(height: 120)
+                .onTapGesture { selectedDay = anchorDay }
+            let countdowns = store.upcomingAnniversaries.filter { $0.showCountdown }.prefix(3)
+            if !countdowns.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(Array(countdowns)) { a in
+                        Text("\(a.icon)\(a.name) \(a.countdownText)")
+                            .font(.caption.bold())
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Color(hex: settings.softHex))
+                            .foregroundColor(Color(hex: settings.softHex).readableTextColor)
+                            .clipShape(Capsule())
+                            .onTapGesture { selectedDay = a.nextDate() }
+                    }
+                }
+            }
+            Text("📋 \(store.t("events"))").font(.headline).foregroundColor(ink)
+            let evs = store.events(on: anchorDay)
+            if evs.isEmpty { Text("未有事件").font(.caption).foregroundColor(.secondary) }
+            ForEach(evs) { e in
+                HStack {
+                    Text((e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : "")) + e.iconDisplay + e.title)
+                        .foregroundColor(ink)
+                    Spacer()
+                    if !e.location.isEmpty { Text(e.location).font(.caption).foregroundColor(.secondary) }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { selectedDay = anchorDay }
+            }
+            Button("↩ 返去今日") { anchorDay = Date().dayStart }
+                .font(.caption)
+                .opacity(anchorDay.key == Date().key ? 0 : 1)
+        }
+        .padding(.horizontal)
+        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+            if v.translation.width < -40 { anchorDay = anchorDay.adding(days: 1) }
+            else if v.translation.width > 40 { anchorDay = anchorDay.adding(days: -1) }
+        })
+    }
+
+    // 本月事務: this month's events + anniversaries (Android parity)
+    private var monthAffairs: some View {
+        let affairs = store.monthAffairs(month)
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("📋 \(store.t("monthAffairs"))").font(.headline).foregroundColor(ink)
+            if affairs.events.isEmpty && affairs.anniversaries.isEmpty {
+                Text("本月未有事務").font(.caption).foregroundColor(.secondary)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(affairs.events) { e in
+                        HStack {
+                            Text("\(Calendar.hk.component(.day, from: e.start))日").font(.caption.bold()).foregroundColor(ink)
+                            Text(e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : ""))
+                            Text(e.iconDisplay + e.title).font(.caption).lineLimit(1).foregroundColor(ink)
+                            Spacer()
+                            if !e.location.isEmpty { Text(e.location).font(.caption2).foregroundColor(.secondary) }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { selectedDay = e.start }
+                    }
+                    ForEach(affairs.anniversaries) { a in
+                        let next = a.nextDate(from: Calendar.hk.date(
+                            from: Calendar.hk.dateComponents([.year, .month], from: month)) ?? month)
+                        HStack {
+                            Text("\(Calendar.hk.component(.day, from: next))日").font(.caption.bold()).foregroundColor(ink)
+                            Text("\(a.icon)\(a.name)").font(.caption).lineLimit(1).foregroundColor(ink)
+                            Spacer()
+                            if a.showCountdown {
+                                Text(a.countdownText).font(.caption2).foregroundColor(.secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { selectedDay = next }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal)
+        .frame(maxHeight: 170)
+    }
+}
+
+struct DayID: Identifiable { let date: Date; var id: String { date.key } }
+
+// MARK: - Day cell: 4 shift display modes (Android v1-118/119)
+// 1 circle around first char, 2 whole-cell + char, 3 whole-cell no char,
+// 4 pure shift (large). shiftAlpha = shift colour transparency.
+struct DayCell: View {
+    @EnvironmentObject var store: Store
+    let day: Date
+    let inMonth: Bool
+    let highlightShift: String?
+
+    private var settings: AppSettings { store.data.settings }
+    private var shift: String { store.shift(on: day) }   // "" when shiftEnabled == false
+    private var shiftColor: Color { store.shiftColor(shift) }
+    private var alpha: Double { min(max(settings.shiftAlpha, 0), 1) }
+    private var mode: Int { settings.shiftEnabled ? settings.shiftDisplayMode : 0 }
+    private var ink: Color {
+        if (mode == 2 || mode == 3 || mode == 4) && !shift.isEmpty && alpha > 0.4 {
+            return store.textColor(on: shiftColor)
+        }
+        return settings.autoTextColor ? Color(hex: settings.backgroundHex).readableTextColor : .primary
+    }
+    private func fs(_ n: CGFloat) -> CGFloat {
+        n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
+    }
+
+    var body: some View {
+        let holiday = store.holiday(on: day)
+        let isToday = day.key == Date().key
+        let evs = store.events(on: day)
+        let annivs = store.anniversaries(on: day)
+        let expense = store.dayExpenseTotal(day)
+        let dimmed = highlightShift != nil && highlightShift != shift
+        let todayRing: Color = settings.fluorescentEnabled
+            ? Color(hex: settings.fluorescentHex) : .orange
+        Group {
+            if mode == 4 && !shift.isEmpty {
+                pureShiftCell(holiday: holiday, evs: evs, annivs: annivs)
+            } else {
+                standardCell(holiday: holiday, evs: evs, annivs: annivs, expense: expense)
+            }
+        }
+        .padding(3)
+        .frame(height: 74, alignment: .topLeading)
+        .background(cellBackground(holiday: holiday))
+        .overlay(alignment: .bottomTrailing) {
+            // diary mark bottom-right (Android v1-117)
+            if store.hasDiary(on: day) {
+                Text("📓").font(.system(size: fs(9))).padding(2)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(isToday ? todayRing
+                    : (highlightShift == shift && highlightShift != nil && !shift.isEmpty
+                       ? shiftColor : Color.clear),
+                    lineWidth: isToday || (highlightShift == shift && highlightShift != nil) ? 2 : 0))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .opacity(inMonth ? (dimmed ? 0.35 : 1) : 0.35)
+    }
+
+    private func cellBackground(holiday: (String, Bool)?) -> Color {
+        if (mode == 2 || mode == 3 || mode == 4) && !shift.isEmpty {
+            return shiftColor.opacity(alpha)
+        }
+        if holiday != nil { return Color.red.opacity(0.10) }
+        return Color(hex: settings.softHex).opacity(max(0.2, min(settings.homeAlpha, 1)))
+    }
+
+    private func standardCell(holiday: (String, Bool)?, evs: [CalEvent],
+                              annivs: [Anniversary], expense: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 2) {
+                Text("\(Calendar.hk.component(.day, from: day))")
+                    .font(.system(size: fs(12), weight: .bold))
+                    .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
+                if holiday?.1 == true {
+                    Text("勞").font(.system(size: fs(8), weight: .bold)).foregroundColor(.white)
+                        .padding(2).background(Color.red).clipShape(Circle())
+                }
+                Spacer()
+                if mode == 1 && !shift.isEmpty {
+                    // circle around the shift's first character
+                    Text(store.shiftFirstChar(shift))
+                        .font(.system(size: fs(10), weight: .bold))
+                        .foregroundColor(alpha > 0.4 ? store.textColor(on: shiftColor) : ink)
+                        .frame(width: fs(19), height: fs(19))
+                        .background(Circle().fill(shiftColor.opacity(alpha)))
+                } else if mode == 2 && !shift.isEmpty {
+                    Text(store.shiftFirstChar(shift))
+                        .font(.system(size: fs(11), weight: .bold))
+                        .foregroundColor(ink)
+                }
+                // mode 3: whole-cell colour, no character
+            }
+            if settings.showLunar {
+                Text(store.lunarText(day)).font(.system(size: fs(8))).foregroundColor(.secondary)
+            }
+            if let h = holiday {
+                Text(h.0).font(.system(size: fs(8))).foregroundColor(.red).lineLimit(1)
+            }
+            ForEach(Array(annivs.prefix(1))) { a in
+                Text(a.icon + a.name)
+                    .font(.system(size: fs(8))).foregroundColor(ink).lineLimit(1)
+            }
+            ForEach(Array(evs.prefix(3))) { e in
+                let chip = e.kind == .important ? Color.red : Color(hex: settings.themeHex)
+                Text((e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : "")) + e.iconDisplay + e.title)
+                    .font(.system(size: fs(8)))
+                    .strikethrough(e.kind == .todo && e.done)
+                    .lineLimit(1)
+                    .padding(.horizontal, 2)
+                    .background(chip.opacity(0.85))
+                    .foregroundColor(store.textColor(on: chip))
+                    .clipShape(RoundedRectangle(cornerRadius: 3))
+            }
+            if evs.count > 3 {
+                Text("+另外\(evs.count - 3)項").font(.system(size: fs(8))).foregroundColor(.secondary)
+            }
+            if expense > 0 {
+                Text("-\(expense / 100)").font(.system(size: fs(8))).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func pureShiftCell(holiday: (String, Bool)?, evs: [CalEvent],
+                               annivs: [Anniversary]) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("\(Calendar.hk.component(.day, from: day))")
+                    .font(.system(size: fs(10), weight: .bold))
+                    .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
+                Spacer()
+                if !annivs.isEmpty { Text(annivs[0].icon).font(.system(size: fs(9))) }
+            }
+            Spacer(minLength: 0)
+            Text(store.shiftLabel(shift))
+                .font(.system(size: fs(26), weight: .heavy))
+                .foregroundColor(ink)
+                .lineLimit(1).minimumScaleFactor(0.5)
+            if !evs.isEmpty {
+                HStack(spacing: 2) {
+                    ForEach(Array(evs.prefix(4))) { _ in
+                        Circle().fill(ink.opacity(0.7)).frame(width: 4, height: 4)
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - Roster share image (watermark: DaYDaY only, Android v1-124)
+struct RosterShareCard: View {
+    @EnvironmentObject var store: Store
+    let month: Date
+    var body: some View {
+        let cal = Calendar.hk
+        let first = cal.date(from: cal.dateComponents([.year, .month], from: month)) ?? month
+        let offset = (cal.component(.weekday, from: first) - store.data.settings.weekStart + 7) % 7
+        let start = first.adding(days: -offset)
+        let days = (0..<42).map { start.adding(days: $0) }
+        let all = ["日", "一", "二", "三", "四", "五", "六"]
+        let s = store.data.settings.weekStart - 1
+        let weekdays = (0..<7).map { all[(s + $0) % 7] }
+        let c = cal.dateComponents([.year, .month], from: month)
+        return ZStack(alignment: .bottomTrailing) {
+            VStack(spacing: 8) {
+                Text("\(c.year ?? 0)年\(c.month ?? 0)月更表")
+                    .font(.system(size: 30, weight: .bold))
+                HStack(spacing: 4) {
+                    ForEach(weekdays, id: \.self) { w in
+                        Text(w).font(.system(size: 16, weight: .bold))
+                            .frame(maxWidth: .infinity)
+                            .foregroundColor(w == "日" ? .red : (w == "六" ? .blue : .black))
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
+                    ForEach(days, id: \.self) { day in
+                        let inMonth = cal.component(.month, from: day) == cal.component(.month, from: month)
+                        let shift = store.shift(on: day)
+                        VStack(spacing: 2) {
+                            Text("\(cal.component(.day, from: day))")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundColor(store.holiday(on: day) != nil ? .red : .black)
+                            Text(shift.isEmpty ? " " : store.shiftLabel(shift))
+                                .font(.system(size: 17, weight: .heavy))
+                                .foregroundColor(.black)
+                        }
+                        .frame(maxWidth: .infinity).frame(height: 62)
+                        .background(shift.isEmpty
+                                    ? Color(hex: store.data.settings.softHex)
+                                    : store.shiftColor(shift).opacity(min(max(store.data.settings.shiftAlpha, 0.25), 1)))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .opacity(inMonth ? 1 : 0.35)
+                    }
+                }
+            }
+            .padding(24)
+            Text("DaYDaY")
+                .font(.system(size: 20, weight: .heavy))
+                .foregroundColor(.black.opacity(0.35))
+                .padding(14)
+        }
+        .frame(width: 700)
+        .background(Color.white)
+    }
+}
+
+// MARK: - Day detail: 事件 → 日記 → 記數 → 紀念日 (Android order)
+struct DayView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    let date: Date
+    @State private var editing: CalEvent? = nil
+    @State private var adding = false
+    @State private var editingAnniv: Anniversary? = nil
+    @State private var addingAnniv = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        Text(date.key).font(.headline)
+                        if store.data.settings.shiftEnabled && !store.shift(on: date).isEmpty {
+                            Text(store.shiftLabel(store.shift(on: date)) + "班")
+                                .font(.caption.bold())
+                                .foregroundColor(store.textColor(on: store.shiftColor(store.shift(on: date))))
+                                .padding(.horizontal, 8).padding(.vertical, 2)
+                                .background(store.shiftColor(store.shift(on: date))).clipShape(Capsule())
+                        }
+                        if let h = store.holiday(on: date) { Text(h.0).foregroundColor(.red).font(.caption) }
+                        Spacer()
+                        if store.data.settings.shiftEnabled {
+                            Menu("改班") {
+                                ForEach(store.allShiftNames, id: \.self) { name in
+                                    Button(store.shiftLabel(name)) {
+                                        store.data.settings.overrides[date.key] = name
+                                    }
+                                }
+                                Button("清除覆寫", role: .destructive) {
+                                    store.data.settings.overrides[date.key] = nil
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("📅 \(store.t("events"))") {
+                    ForEach(store.events(on: date)) { e in
+                        HStack {
+                            if e.kind == .todo {
+                                Button { toggleDone(e) } label: {
+                                    Image(systemName: e.done ? "checkmark.square.fill" : "square")
+                                }
+                            }
+                            VStack(alignment: .leading) {
+                                Text((e.kind == .important ? "★" : "") + e.iconDisplay + e.title)
+                                    .strikethrough(e.kind == .todo && e.done)
+                                if !e.location.isEmpty {
+                                    Text(e.location).font(.caption).foregroundColor(.secondary)
+                                }
+                                if e.durationDays > 0 {
+                                    Text("\(e.start.key) – \(e.end.key)").font(.caption2).foregroundColor(.secondary)
+                                }
+                                if let m = e.reminderMinutes {
+                                    Text("🔔 提前\(m)分鐘提醒").font(.caption2).foregroundColor(.secondary)
+                                }
+                                if e.alarmDate != nil {
+                                    Text("⏰ 已 set 鬧鐘提醒").font(.caption2).foregroundColor(.secondary)
+                                }
+                            }
+                            Spacer()
+                            if e.hasTime {
+                                Text(e.time, style: .time).font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { editing = e }
+                    }
+                    Button("＋ 新增事件") { adding = true }
+                }
+                Section("📓 \(store.t("diary"))") {
+                    NavigationLink {
+                        DiaryView(date: date)
+                    } label: {
+                        HStack {
+                            Text(store.data.diary[date.key].map { String($0.prefix(60)) }
+                                 ?? (store.hasDiary(on: date) ? "（有相）" : "未寫日記，撳入去寫"))
+                                .foregroundColor(store.hasDiary(on: date) ? .primary : .secondary)
+                                .lineLimit(2)
+                            Spacer()
+                            if !store.diaryPhotos(on: date).isEmpty {
+                                Text("🖼️\(store.diaryPhotos(on: date).count)").font(.caption)
+                            }
+                        }
+                    }
+                }
+                Section("🧮 \(store.t("money"))") {
+                    let total = store.dayExpenseTotal(date)
+                    let income = store.data.expenses
+                        .filter { $0.date.key == date.key && $0.isIncome }
+                        .reduce(0) { $0 + $1.amountCents }
+                    NavigationLink { MoneyView() } label: {
+                        Text(total == 0 && income == 0
+                             ? "今日未有記數"
+                             : "支出 \(money(total))" + (income > 0 ? " · 收入 \(money(income))" : ""))
+                    }
+                }
+                Section("🎂 \(store.t("anniversary"))") {
+                    ForEach(store.anniversaries(on: date)) { a in
+                        anniversaryRow(a)
+                    }
+                    ForEach(Array(store.upcomingAnniversaries.filter { $0.showCountdown }.prefix(3))) { a in
+                        if !a.occurs(on: date) {
+                            HStack {
+                                Text("\(a.icon)\(a.name)").foregroundColor(.secondary)
+                                Spacer()
+                                Text(a.countdownText).font(.caption).foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { editingAnniv = a }
+                        }
+                    }
+                    Button("＋ 新增紀念日") { addingAnniv = true }
+                }
+            }
+            .navigationTitle("當日")
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+            .sheet(isPresented: $adding) {
+                EventEditView(event: CalEvent(start: date, end: date), isNew: true)
+            }
+            .sheet(item: $editing) { e in EventEditView(event: e, isNew: false) }
+            .sheet(isPresented: $addingAnniv) {
+                AnniversaryEditView(anniversary: Anniversary(date: date), isNew: true)
+            }
+            .sheet(item: $editingAnniv) { a in AnniversaryEditView(anniversary: a, isNew: false) }
+        }
+    }
+    private func anniversaryRow(_ a: Anniversary) -> some View {
+        HStack {
+            Text("\(a.icon)\(a.name)")
+            Spacer()
+            if a.showCountdown {
+                Text(a.countdownText).font(.caption.bold()).foregroundColor(.red)
+            }
+            if a.reminderMinutes != nil { Text("🔔").font(.caption) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { editingAnniv = a }
+    }
+    private func toggleDone(_ e: CalEvent) {
+        var copy = e; copy.done.toggle(); store.upsertEvent(copy)
+    }
+}
+
+struct EventEditView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State var event: CalEvent
+    let isNew: Bool
+    @State private var confirmDelete = false
+    @State private var customEmoji = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("標題（必填）", text: $event.title)
+                Picker("種類", selection: $event.kind) {
+                    ForEach(EventKind.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Picker("圖示", selection: $event.icon) {
+                    ForEach(eventIcons, id: \.self) { Text($0.isEmpty ? "無" : $0).tag($0) }
+                    if event.icon.hasPrefix("emoji:") {
+                        Text(event.iconDisplay).tag(event.icon)
+                    }
+                }
+                // v1-49 custom emoji illustration
+                HStack {
+                    Text(event.iconDisplay.isEmpty ? "🖼️" : event.iconDisplay)
+                        .font(.title3)
+                        .frame(width: 40, height: 40)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                    TextField("自訂 emoji 插圖（飛個 emoji 入去）", text: $customEmoji)
+                        .onChange(of: customEmoji) { v in
+                            let e = firstEmoji(v)
+                            if !e.isEmpty { event.icon = "emoji:" + e }
+                        }
+                    if event.icon.hasPrefix("emoji:") {
+                        Button("清除") { event.icon = ""; customEmoji = "" }
+                            .font(.caption)
+                    }
+                }
+                DatePicker("開始日期", selection: $event.start, displayedComponents: .date)
+                DatePicker("結束日期", selection: $event.end, displayedComponents: .date)
+                Toggle("有時間", isOn: $event.hasTime)
+                if event.hasTime {
+                    DatePicker("時間", selection: $event.time, displayedComponents: .hourAndMinute)
+                }
+                Picker("重覆", selection: $event.repeatRule) {
+                    ForEach(RepeatRule.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                Section("提醒 / 鬧鐘") {
+                    Toggle("提前提醒", isOn: Binding(
+                        get: { event.reminderMinutes != nil },
+                        set: { event.reminderMinutes = $0 ? (event.reminderMinutes ?? 30) : nil }))
+                    if event.reminderMinutes != nil {
+                        HStack {
+                            Text("提前")
+                            TextField("分鐘", value: Binding(
+                                get: { event.reminderMinutes ?? 30 },
+                                set: { event.reminderMinutes = min(max($0, 1), 10080) }),
+                                      format: .number)
+                                .keyboardType(.numberPad)
+                                .frame(width: 80)
+                            Text("分鐘（1–10080，即最多 7 日）").font(.caption).foregroundColor(.secondary)
+                            Spacer()
+                            Menu("快揀") {
+                                ForEach([5, 15, 30, 60, 180, 1440, 10080], id: \.self) { m in
+                                    Button(m >= 1440 ? "\(m / 1440)日" : "\(m)分鐘") {
+                                        event.reminderMinutes = m
+                                    }
+                                }
+                            }
+                        }
+                        Stepper("微調", value: Binding(
+                            get: { event.reminderMinutes ?? 30 },
+                            set: { event.reminderMinutes = min(max($0, 1), 10080) }),
+                                in: 1...10080, step: 5)
+                    }
+                    Toggle("⏰ 鬧鐘提醒", isOn: Binding(
+                        get: { event.alarmDate != nil },
+                        set: { event.alarmDate = $0 ? (event.alarmDate ?? defaultAlarm) : nil }))
+                    if event.alarmDate != nil {
+                        DatePicker("鬧鐘日期時間", selection: Binding(
+                            get: { event.alarmDate ?? defaultAlarm },
+                            set: { event.alarmDate = $0 }),
+                                   displayedComponents: [.date, .hourAndMinute])
+                    }
+                    Text("iOS 只可以彈通知加聲，唔可以好似 Android 咁全屏鬧鐘響鈴；靜音模式／專注模式可能會靜咗佢。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                TextField("地點", text: $event.location)
+                TextField("詳細內容", text: $event.details, axis: .vertical).lineLimit(3...6)
+                if !isNew {
+                    Button("刪除事件", role: .destructive) { confirmDelete = true }
+                }
+            }
+            .navigationTitle(isNew ? "新增事件" : "編輯事件")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        if event.end < event.start { event.end = event.start }
+                        if let m = event.reminderMinutes {
+                            event.reminderMinutes = min(max(m, 1), 10080)
+                        }
+                        store.upsertEvent(event); dismiss()
+                    }.disabled(event.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .confirmationDialog("確定刪除？", isPresented: $confirmDelete) {
+                Button("確定刪除", role: .destructive) { store.deleteEvent(event); dismiss() }
+                Button("取消", role: .cancel) {}
+            }
+        }
+    }
+    private var defaultAlarm: Date {
+        let t = Calendar.hk.dateComponents([.hour, .minute], from: event.time)
+        return Calendar.hk.date(bySettingHour: event.hasTime ? (t.hour ?? 9) : 9,
+                                minute: event.hasTime ? (t.minute ?? 0) : 0,
+                                second: 0, of: event.start) ?? event.start
+    }
+}
+
+// MARK: - Anniversaries
+struct AnniversaryListView: View {
+    @EnvironmentObject var store: Store
+    @State private var editing: Anniversary? = nil
+    @State private var adding = false
+    var body: some View {
+        List {
+            ForEach(store.upcomingAnniversaries) { a in
+                HStack {
+                    Text("\(a.icon)\(a.name)")
+                    VStack(alignment: .leading) {
+                        Text(a.nextDate().key).font(.caption).foregroundColor(.secondary)
+                        Text(a.repeatMonthly ? "每月重覆" : "每年重覆")
+                            .font(.caption2).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if a.showCountdown {
+                        Text(a.countdownText).font(.caption.bold()).foregroundColor(.red)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { editing = a }
+            }
+            .onDelete { idx in
+                let sorted = store.upcomingAnniversaries
+                for i in idx { store.deleteAnniversary(sorted[i]) }
+            }
+            if store.data.anniversaries.isEmpty {
+                Text("未有紀念日").foregroundColor(.secondary)
+            }
+        }
+        .navigationTitle("🎂 \(store.t("anniversary"))")
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("＋") { adding = true }
+            }
+        }
+        .sheet(isPresented: $adding) {
+            AnniversaryEditView(anniversary: Anniversary(), isNew: true)
+        }
+        .sheet(item: $editing) { a in AnniversaryEditView(anniversary: a, isNew: false) }
+    }
+}
+
+struct AnniversaryEditView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State var anniversary: Anniversary
+    let isNew: Bool
+    @State private var confirmDelete = false
+    private let icons = ["🎂", "💕", "🎉", "👶", "💍", "🏠", "🎓", "⭐", "📌"]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("名稱（必填）", text: $anniversary.name)
+                HStack {
+                    Text("圖示")
+                    Spacer()
+                    ForEach(icons, id: \.self) { icon in
+                        Text(icon)
+                            .padding(4)
+                            .background(anniversary.icon == icon
+                                        ? Color.accentColor.opacity(0.25) : Color.clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .onTapGesture { anniversary.icon = icon }
+                    }
+                }
+                DatePicker("日期", selection: $anniversary.date, displayedComponents: .date)
+                Toggle("每月重覆（唔開 = 每年）", isOn: $anniversary.repeatMonthly)
+                Toggle("顯示倒數", isOn: $anniversary.showCountdown)
+                if anniversary.showCountdown {
+                    Text("倒數：\(anniversary.countdownText)（\(anniversary.nextDate().key)）")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+                Toggle("提醒", isOn: Binding(
+                    get: { anniversary.reminderMinutes != nil },
+                    set: { anniversary.reminderMinutes = $0 ? (anniversary.reminderMinutes ?? 1440) : nil }))
+                if anniversary.reminderMinutes != nil {
+                    HStack {
+                        Text("當日朝早 9 點前")
+                        TextField("分鐘", value: Binding(
+                            get: { anniversary.reminderMinutes ?? 1440 },
+                            set: { anniversary.reminderMinutes = min(max($0, 1), 10080) }),
+                                  format: .number)
+                            .keyboardType(.numberPad)
+                            .frame(width: 80)
+                        Text("分鐘提醒").font(.caption).foregroundColor(.secondary)
+                    }
+                    Stepper("微調", value: Binding(
+                        get: { anniversary.reminderMinutes ?? 1440 },
+                        set: { anniversary.reminderMinutes = min(max($0, 1), 10080) }),
+                            in: 1...10080, step: 60)
+                }
+                if !isNew {
+                    Button("刪除紀念日", role: .destructive) { confirmDelete = true }
+                }
+            }
+            .navigationTitle(isNew ? "新增紀念日" : "編輯紀念日")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("儲存") {
+                        anniversary.date = anniversary.date.dayStart
+                        if let m = anniversary.reminderMinutes {
+                            anniversary.reminderMinutes = min(max(m, 1), 10080)
+                        }
+                        store.upsertAnniversary(anniversary); dismiss()
+                    }.disabled(anniversary.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .confirmationDialog("確定刪除？", isPresented: $confirmDelete) {
+                Button("確定刪除", role: .destructive) {
+                    store.deleteAnniversary(anniversary); dismiss()
+                }
+                Button("取消", role: .cancel) {}
+            }
+        }
+    }
+}
+
+// MARK: - Diary with photos (Android v1-120/121/123/124)
+// Import via PhotosPicker (no permission key needed), drag / pinch
+// (0.35–3x) / rotate / opacity, share image with DaYDaY watermark.
+struct DiaryView: View {
+    @EnvironmentObject var store: Store
+    let date: Date
+    @State private var text: String = ""
+    @State private var photos: [DiaryPhoto] = []
+    @State private var selectedID: UUID? = nil
+    @State private var pickerItem: PhotosPickerItem? = nil
+    @State private var shareItem: ShareItem? = nil
+    @State private var confirmDelete = false
+    @State private var loaded = false
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(Color(hex: store.data.settings.softHex))
+                    if photos.isEmpty {
+                        Text("未有相，撳下面「＋加相」")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
+                    ForEach(photos) { photo in
+                        DiaryPhotoItemView(photo: photo,
+                                           selected: photo.id == selectedID,
+                                           onSelect: { selectedID = photo.id },
+                                           onCommit: { updated in commit(updated) })
+                    }
+                }
+                .frame(height: 320)
+                .clipped()
+                HStack {
+                    PhotosPicker(selection: $pickerItem, matching: .images) {
+                        Text("＋加相").font(.subheadline.bold())
+                    }
+                    Spacer()
+                    if selectedIndex != nil {
+                        Button("刪除揀中嘅相", role: .destructive) {
+                            if let i = selectedIndex { photos.remove(at: i) }
+                            selectedID = nil
+                        }.font(.caption)
+                    }
+                }
+                if let i = selectedIndex {
+                    HStack {
+                        Text("半透明").font(.caption)
+                        Slider(value: Binding(
+                            get: { photos[i].opacity },
+                            set: { photos[i].opacity = min(max($0, 0.05), 1) }),
+                               in: 0.05...1)
+                        Text("\(Int(photos[i].opacity * 100))%").font(.caption)
+                    }
+                    Text("拖拉移位 · 雙指縮放（0.35–3×）· 雙指旋轉")
+                        .font(.caption2).foregroundColor(.secondary)
+                }
+                TextEditor(text: $text)
+                    .frame(minHeight: 140)
+                    .padding(8)
+                    .overlay(RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.secondary.opacity(0.3)))
+                HStack {
+                    Button("刪除日記", role: .destructive) { confirmDelete = true }
+                    Spacer()
+                    Button("📤 分享日記圖") {
+                        let card = DiaryShareCard(date: date, text: text, photos: photos)
+                            .environmentObject(store)
+                        if let img = renderShareImage(card) {
+                            shareItem = ShareItem(image: img)
+                        }
+                    }
+                    Button("儲存") { save() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("📓 \(date.key)")
+        .onAppear {
+            if !loaded {
+                loaded = true
+                text = store.data.diary[date.key] ?? ""
+                photos = store.diaryPhotos(on: date)
+            }
+        }
+        .onChange(of: pickerItem) { item in
+            guard let item = item else { return }
+            Task { @MainActor in
+                if let data = try? await item.loadTransferable(type: Data.self) {
+                    var p = DiaryPhoto()
+                    p.imageData = downscaledJPEG(data)
+                    photos.append(p)
+                    selectedID = p.id
+                }
+                pickerItem = nil
+            }
+        }
+        .sheet(item: $shareItem) { item in ShareSheet(items: [item.image]) }
+        .confirmationDialog("確定刪除成篇日記連相？", isPresented: $confirmDelete) {
+            Button("確定刪除", role: .destructive) {
+                store.data.diary[date.key] = nil
+                store.setDiaryPhotos([], on: date)
+                text = ""; photos = []; selectedID = nil
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+    private var selectedIndex: Int? {
+        guard let id = selectedID else { return nil }
+        return photos.firstIndex { $0.id == id }
+    }
+    private func commit(_ updated: DiaryPhoto) {
+        if let i = photos.firstIndex(where: { $0.id == updated.id }) {
+            photos[i] = updated
+        }
+    }
+    private func save() {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            store.data.diary[date.key] = nil
+        } else {
+            store.data.diary[date.key] = text
+        }
+        store.setDiaryPhotos(photos, on: date)
+    }
+}
+
+struct DiaryPhotoItemView: View {
+    let photo: DiaryPhoto
+    let selected: Bool
+    let onSelect: () -> Void
+    let onCommit: (DiaryPhoto) -> Void
+    @State private var drag: CGSize = .zero
+    @State private var pinch: CGFloat = 1
+    @State private var spin: Angle = .zero
+
+    var body: some View {
+        Group {
+            if let ui = UIImage(data: photo.imageData) {
+                Image(uiImage: ui)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Text("🖼️").font(.largeTitle)
+            }
+        }
+        .frame(width: 160 * CGFloat(photo.scale) * pinch)
+        .opacity(photo.opacity)
+        .rotationEffect(.degrees(photo.rotation) + spin)
+        .offset(x: CGFloat(photo.offsetX) + drag.width,
+                y: CGFloat(photo.offsetY) + drag.height)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6)
+                .stroke(selected ? Color.accentColor : Color.clear, lineWidth: 2)
+                .offset(x: CGFloat(photo.offsetX) + drag.width,
+                        y: CGFloat(photo.offsetY) + drag.height)
+        )
+        .onTapGesture { onSelect() }
+        .gesture(
+            DragGesture()
+                .onChanged { v in onSelect(); drag = v.translation }
+                .onEnded { v in
+                    var p = photo
+                    p.offsetX += Double(v.translation.width)
+                    p.offsetY += Double(v.translation.height)
+                    drag = .zero
+                    onCommit(p)
+                }
+                .simultaneously(with: MagnificationGesture()
+                    .onChanged { v in pinch = v }
+                    .onEnded { v in
+                        var p = photo
+                        p.scale = min(max(photo.scale * Double(v), 0.35), 3)
+                        pinch = 1
+                        onCommit(p)
+                    })
+                .simultaneously(with: RotationGesture()
+                    .onChanged { v in spin = v }
+                    .onEnded { v in
+                        var p = photo
+                        p.rotation = (photo.rotation + v.degrees)
+                            .truncatingRemainder(dividingBy: 360)
+                        spin = .zero
+                        onCommit(p)
+                    })
+        )
+    }
+}
+
+// Diary share image: date + text + photos + DaYDaY watermark (v1-123/124)
+struct DiaryShareCard: View {
+    @EnvironmentObject var store: Store
+    let date: Date
+    let text: String
+    let photos: [DiaryPhoto]
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("📓 \(date.key)").font(.system(size: 28, weight: .bold))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color(hex: store.data.settings.softHex))
+                    ForEach(photos) { photo in
+                        if let ui = UIImage(data: photo.imageData) {
+                            Image(uiImage: ui)
+                                .resizable().scaledToFit()
+                                .frame(width: 260 * CGFloat(photo.scale))
+                                .opacity(photo.opacity)
+                                .rotationEffect(.degrees(photo.rotation))
+                                .offset(x: CGFloat(photo.offsetX) * 1.6,
+                                        y: CGFloat(photo.offsetY) * 1.6)
+                        }
+                    }
+                }
+                .frame(height: 460)
+                .clipped()
+                if !text.isEmpty {
+                    Text(text).font(.system(size: 22))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Spacer(minLength: 24)
+            }
+            .padding(28)
+            Text("DaYDaY")
+                .font(.system(size: 22, weight: .heavy))
+                .foregroundColor(.black.opacity(0.35))
+                .padding(16)
+        }
+        .frame(width: 640)
+        .background(Color.white)
+        .foregroundColor(.black)
+    }
+}
+
+// MARK: - Search: events / diary / anniversaries
+struct SearchView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    let onPick: (Date) -> Void
+    @State private var query = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                let r = store.search(query)
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text("打字搜尋事件、日記、紀念日").foregroundColor(.secondary)
+                } else if r.isEmpty {
+                    Text("搵唔到「\(query)」").foregroundColor(.secondary)
+                }
+                if !r.events.isEmpty {
+                    Section("📅 \(store.t("events"))") {
+                        ForEach(r.events) { e in
+                            VStack(alignment: .leading) {
+                                Text(e.iconDisplay + e.title)
+                                Text(e.start.key + (e.location.isEmpty ? "" : " · \(e.location)"))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { dismiss(); onPick(e.start) }
+                        }
+                    }
+                }
+                if !r.diary.isEmpty {
+                    Section("📓 \(store.t("diary"))") {
+                        ForEach(r.diary.indices, id: \.self) { i in
+                            let entry = r.diary[i]
+                            VStack(alignment: .leading) {
+                                Text(entry.0).font(.caption.bold())
+                                Text(entry.1).font(.caption).lineLimit(2)
+                                    .foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                dismiss()
+                                if let d = Date.fromKey(entry.0) { onPick(d) }
+                            }
+                        }
+                    }
+                }
+                if !r.anniversaries.isEmpty {
+                    Section("🎂 \(store.t("anniversary"))") {
+                        ForEach(r.anniversaries) { a in
+                            HStack {
+                                Text("\(a.icon)\(a.name)")
+                                Spacer()
+                                Text(a.countdownText).font(.caption).foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { dismiss(); onPick(a.nextDate()) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("🔍 \(store.t("search"))")
+            .searchable(text: $query, prompt: "事件 / 日記 / 紀念日")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Voice / text add with routing (Android v1-124/125/126)
+// Speech recognition needs NSSpeechRecognitionUsageDescription +
+// NSMicrophoneUsageDescription in Info.plist (not editable here), so this
+// uses a text field the user can dictate into with the keyboard mic.
+// Prefill only: nothing saves until 確認儲存 is tapped.
+struct VoiceAddView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State private var raw = ""
+    @State private var parsed: ParsedVoiceInput? = nil
+    @State private var kind: VoiceRouteKind? = nil
+    @State private var title = ""
+    @State private var date = Date().dayStart
+    @State private var hasTime = false
+    @State private var time = Date()
+    @State private var amountText = ""
+    @State private var isIncome = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("🎙️ 講或者打一句（可以用鍵盤個咪聽寫）") {
+                    TextField("例如：聽日下午3點開會／午餐45蚊／媽媽生日5月20日",
+                              text: $raw, axis: .vertical)
+                        .lineLimit(2...4)
+                    Button("解析") { analyse() }
+                        .disabled(raw.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if parsed != nil && kind == nil {
+                    // 入邊樣？— rounded card, bold title, cancel top-right,
+                    // three choices in a bottom row (v1-126 marked item)
+                    Section {
+                        VStack(spacing: 14) {
+                            HStack {
+                                Text("入邊樣？").font(.headline.bold())
+                                Spacer()
+                                Button { dismiss() } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            Text("分唔清「\(raw)」係邊樣，揀一個：")
+                                .font(.subheadline).foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 10) {
+                                ForEach([VoiceRouteKind.event, .expense, .anniversary], id: \.self) { k in
+                                    Button(k.label) { kind = k }
+                                        .font(.subheadline.bold())
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 10)
+                                        .background(Color(.secondarySystemBackground))
+                                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                                }
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+                if let kind = kind {
+                    Section("確認內容（未儲存，改完先撳儲存）") {
+                        Picker("入邊樣", selection: Binding(
+                            get: { kind }, set: { self.kind = $0 })) {
+                            ForEach([VoiceRouteKind.event, .expense, .anniversary], id: \.self) { k in
+                                Text(k.label).tag(k)
+                            }
+                        }
+                        TextField(kind == .expense ? "備註" : "名稱", text: $title)
+                        DatePicker("日期", selection: $date, displayedComponents: .date)
+                        if kind == .event {
+                            Toggle("有時間", isOn: $hasTime)
+                            if hasTime {
+                                DatePicker("時間", selection: $time,
+                                           displayedComponents: .hourAndMinute)
+                            }
+                        }
+                        if kind == .expense {
+                            HStack {
+                                Text("金額 HK$")
+                                TextField("0", text: $amountText)
+                                    .keyboardType(.decimalPad)
+                            }
+                            Toggle("收入（唔開 = 支出）", isOn: $isIncome)
+                        }
+                        Button("✓ 確認儲存") { save(kind) }
+                            .font(.headline.bold())
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                            .disabled(!canSave(kind))
+                    }
+                }
+            }
+            .navigationTitle("🎙️ \(store.t("voice"))")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+    }
+    private func analyse() {
+        let p = parseVoiceInput(raw)
+        parsed = p
+        title = p.title
+        date = p.date
+        hasTime = p.hasTime
+        time = p.time
+        amountText = p.amountCents > 0
+            ? String(format: "%.2f", Double(p.amountCents) / 100) : ""
+        isIncome = p.isIncome
+        kind = p.kind == .ambiguous ? nil : p.kind
+    }
+    private func canSave(_ kind: VoiceRouteKind) -> Bool {
+        if kind == .expense {
+            return (Double(amountText) ?? 0) > 0
+        }
+        return !title.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    private func save(_ kind: VoiceRouteKind) {
+        var p = ParsedVoiceInput()
+        p.title = title.trimmingCharacters(in: .whitespaces)
+        p.date = date.dayStart
+        p.hasTime = hasTime
+        p.time = time
+        p.amountCents = Int(((Double(amountText) ?? 0) * 100).rounded())
+        p.isIncome = isIncome
+        p.raw = raw
+        store.saveParsed(p, as: kind)
+        dismiss()
+    }
+}
+
+// MARK: - Memo
+struct MemoView: View {
+    @EnvironmentObject var store: Store
+    @State private var filter: String = "全部"
+    @State private var editing: CalEvent? = nil
+    @State private var editingAnniv: Anniversary? = nil
+    var body: some View {
+        NavigationStack {
+            VStack {
+                Picker("篩選", selection: $filter) {
+                    ForEach(["全部", "★重要", "☑代辦", "🎂紀念日", "🛒購物"], id: \.self) { Text($0).tag($0) }
+                }.pickerStyle(.segmented).padding(.horizontal)
+                List {
+                    if filter == "🛒購物" {
+                        ForEach(store.data.shopping) { item in
+                            HStack {
+                                Text(item.bought ? "☑" : "☐")
+                                Text(item.name).strikethrough(item.bought)
+                                Spacer()
+                                Text("x\(item.qty) \(money(item.priceCents * item.qty))").foregroundColor(.secondary)
+                            }
+                        }
+                    } else if filter == "🎂紀念日" {
+                        ForEach(store.upcomingAnniversaries) { a in
+                            HStack {
+                                Text("\(a.icon)\(a.name)")
+                                Spacer()
+                                if a.showCountdown {
+                                    Text(a.countdownText).font(.caption.bold()).foregroundColor(.red)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { editingAnniv = a }
+                        }
+                    } else {
+                        ForEach(filtered) { e in
+                            VStack(alignment: .leading) {
+                                Text((e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : "")) + e.iconDisplay + e.title)
+                                    .strikethrough(e.kind == .todo && e.done)
+                                Text("\(e.start.key)"
+                                     + (store.data.settings.shiftEnabled && !store.shift(on: e.start).isEmpty
+                                        ? " · \(store.shiftLabel(store.shift(on: e.start)))班" : "")
+                                     + (e.location.isEmpty ? "" : " · \(e.location)"))
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture { editing = e }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(store.t("memo"))
+            .sheet(item: $editing) { e in EventEditView(event: e, isNew: false) }
+            .sheet(item: $editingAnniv) { a in AnniversaryEditView(anniversary: a, isNew: false) }
+        }
+    }
+    private var filtered: [CalEvent] {
+        var evs = store.data.events
+        if filter == "★重要" { evs = evs.filter { $0.kind == .important } }
+        if filter == "☑代辦" { evs = evs.filter { $0.kind == .todo } }
+        return evs.sorted { a, b in
+            let rank: (CalEvent) -> Int = { $0.kind == .important ? 0 : ($0.kind == .todo ? 1 : 2) }
+            if a.start.key == b.start.key { return rank(a) < rank(b) }
+            return a.start < b.start
+        }
+    }
+}

@@ -1,0 +1,728 @@
+import SwiftUI
+
+struct MoneyView: View {
+    @EnvironmentObject var store: Store
+    /// v1-125/126: red 「儲存並返主頁」 switches back to the home tab.
+    /// DaYDaYApp owns selectedTab and passes this closure; nil = stay here.
+    var onSaveHome: (() -> Void)? = nil
+    @State private var tab = 0
+    @State private var month: Date = Date().dayStart
+    private let tabLabels = ["🧮 記數", "🛒 購物清單", "💸 每月開支", "💼 人工·OT"]
+    var body: some View {
+        NavigationStack {
+            VStack {
+                // Large UI scale: 2x2 tab grid so labels stay readable (v1-126).
+                if store.data.settings.uiScale >= 1.5 {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(0..<4, id: \.self) { i in
+                            Button(tabLabels[i]) { tab = i }
+                                .font(.headline)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .background(tab == i ? Color(hex: store.data.settings.themeHex)
+                                                     : Color(.secondarySystemBackground))
+                                .foregroundColor(tab == i ? .white : .primary)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }.padding(.horizontal)
+                } else {
+                    Picker("", selection: $tab) {
+                        ForEach(0..<4, id: \.self) { i in Text(tabLabels[i]).tag(i) }
+                    }.pickerStyle(.segmented).padding(.horizontal)
+                }
+                HStack {
+                    Button { month = month.adding(months: -1) } label: { Image(systemName: "chevron.left") }
+                    Spacer()
+                    Text("\(Calendar.hk.component(.year, from: month))年\(Calendar.hk.component(.month, from: month))月").bold()
+                    Spacer()
+                    Button { month = month.adding(months: 1) } label: { Image(systemName: "chevron.right") }
+                }.padding(.horizontal)
+                switch tab {
+                case 0: ExpenseTab(month: month, onSaveHome: onSaveHome)
+                case 1: ShoppingTab()
+                case 2: FixedTab(month: month)
+                default: PayTab(month: month)
+                }
+            }
+            .navigationTitle(store.t("money"))
+        }
+    }
+}
+
+struct OverviewCard: View {
+    @EnvironmentObject var store: Store
+    let month: Date
+    var body: some View {
+        let m = store.monthMoney(month)
+        VStack(alignment: .leading, spacing: 3) {
+            Text("🔗 本月互通總覽").bold()
+            row("本月人工", m.pay); row("本月收入", m.income)
+            row("日常支出", -m.expense); row("固定開支", -m.fixed)
+            Divider()
+            HStack { Text("綜合淨額").bold(); Spacer(); Text(money(m.net)).bold()
+                .foregroundColor(m.net >= 0 ? .green : .red) }
+            Text("綜合淨額 = 人工 + 收入 - 日常支出 - 固定開支（人工唔好同記數收入重覆入）")
+                .font(.caption2).foregroundColor(.secondary)
+        }
+    }
+    private func row(_ label: String, _ cents: Int) -> some View {
+        HStack { Text(label); Spacer(); Text(money(cents)) }.font(.subheadline)
+    }
+}
+
+struct ExpenseTab: View {
+    @EnvironmentObject var store: Store
+    let month: Date
+    var onSaveHome: (() -> Void)? = nil
+    @State private var saveError = ""
+    @State private var amountText = ""
+    @State private var isIncome = false
+    @State private var category = ""
+    @State private var note = ""
+    @State private var date = Date().dayStart
+    @State private var editing: Expense? = nil
+    @State private var showCustomCat = false
+    @State private var editingCat: CustomCategory? = nil
+    @State private var deletingCat: CustomCategory? = nil
+
+    var body: some View {
+        List {
+            Section("新增紀錄") {
+                Picker("", selection: $isIncome) {
+                    Text("支出").tag(false); Text("收入").tag(true)
+                }.pickerStyle(.segmented)
+                calculatorCard
+                calculatorKeys
+                Text("種類（必須選擇）").font(.caption).foregroundColor(category.isEmpty ? .red : .secondary)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 6) {
+                    ForEach(visibleCategories, id: \.self) { c in
+                        Text(c).font(.caption).padding(6)
+                            .frame(maxWidth: .infinity)
+                            .background(category == c ? Color(hex: store.data.settings.themeHex) : Color(.secondarySystemBackground))
+                            .foregroundColor(category == c ? .white : .primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture { category = c }
+                            .contextMenu {
+                                if let cc = customCat(label: c) {
+                                    Button("編輯自訂種類") { editingCat = cc }
+                                    Button("刪除自訂種類", role: .destructive) { deletingCat = cc }
+                                }
+                            }
+                    }
+                    Text("＋ 自訂種類").font(.caption.bold()).padding(6)
+                        .frame(maxWidth: .infinity)
+                        .background(Color(hex: store.data.settings.themeHex).opacity(0.15))
+                        .foregroundColor(Color(hex: store.data.settings.themeHex))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .onTapGesture { showCustomCat = true }
+                }
+                Text("長按自訂種類可編輯／刪除").font(.caption2).foregroundColor(.secondary)
+                TextField("內容（選填）", text: $note)
+                DatePicker("日期", selection: $date, displayedComponents: .date)
+                if !saveError.isEmpty {
+                    Text(saveError).font(.caption).foregroundColor(.red)
+                }
+                // Save buttons are red app-wide (v1-126 parity).
+                Button { _ = save() } label: {
+                    Text("✓ 儲存").bold().frame(maxWidth: .infinity, minHeight: 44)
+                }
+                .background(canSave ? Color.red : Color.gray.opacity(0.4))
+                .foregroundColor(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .disabled(!canSave)
+                Button {
+                    // Only go home when the record actually saved;
+                    // on failure stay on this page with a prompt (v1-125).
+                    if save() { onSaveHome?() }
+                } label: {
+                    Text("✓ 儲存並返主頁").bold().frame(maxWidth: .infinity, minHeight: 48)
+                }
+                .background(canSave ? Color.red : Color.gray.opacity(0.4))
+                .foregroundColor(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .disabled(!canSave)
+            }
+            Section { OverviewCard(month: month) }
+            Section("本月統計") {
+                let exps = store.monthExpenses(month)
+                let out = exps.filter { !$0.isIncome }.reduce(0) { $0 + $1.amountCents }
+                let inc = exps.filter { $0.isIncome }.reduce(0) { $0 + $1.amountCents }
+                Text("總支出 \(money(out)) · 總收入 \(money(inc)) · 淨額 \(money(inc - out))")
+                ForEach(categoryTotals(exps), id: \.0) { name, total in
+                    HStack {
+                        Text(name); Spacer(); Text(money(total))
+                        if out > 0 { Text("\(total * 100 / max(out, 1))%").foregroundColor(.secondary) }
+                    }.font(.subheadline)
+                }
+            }
+            Section("本月紀錄") {
+                ForEach(store.monthExpenses(month).sorted { $0.date > $1.date }) { e in
+                    HStack {
+                        Text(e.category)
+                        VStack(alignment: .leading) {
+                            Text(e.note.isEmpty ? e.category : e.note)
+                            Text(e.date.key).font(.caption2).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Text((e.isIncome ? "+" : "-") + money(e.amountCents))
+                            .foregroundColor(e.isIncome ? .green : .red)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing = e }
+                }
+                .onDelete { idx in
+                    let sorted = store.monthExpenses(month).sorted { $0.date > $1.date }
+                    for i in idx { store.data.expenses.removeAll { $0.id == sorted[i].id } }
+                }
+            }
+        }
+        .sheet(item: $editing) { e in ExpenseEditView(expense: e) }
+        .sheet(isPresented: $showCustomCat) {
+            CustomCategoryEditView(cat: CustomCategory(scope: isIncome ? 1 : 0), isNew: true) { saved in
+                category = saved.label
+            }
+        }
+        .sheet(item: $editingCat) { cc in
+            CustomCategoryEditView(cat: cc, isNew: false) { saved in
+                category = saved.label
+            }
+        }
+        .confirmationDialog("刪除自訂種類？", isPresented: Binding(
+            get: { deletingCat != nil }, set: { if !$0 { deletingCat = nil } })) {
+            Button("確定刪除", role: .destructive) {
+                if let cc = deletingCat {
+                    // records keep category name + catEmoji snapshot
+                    store.data.customCategories.removeAll { $0.id == cc.id }
+                    if category == cc.label { category = "" }
+                }
+                deletingCat = nil
+            }
+            Button("取消", role: .cancel) { deletingCat = nil }
+        } message: {
+            if let cc = deletingCat {
+                let n = store.data.expenses.filter { $0.category == cc.label }.count
+                Text("有 \(n) 筆紀錄用緊「\(cc.label)」，紀錄會保留種類名同圖示，唔會唔見。")
+            }
+        }
+    }
+
+    // v1-49 custom categories merged with presets by scope
+    private var visibleCategories: [String] {
+        let presets = isIncome ? incomeCategories : expenseCategories
+        let customs = store.data.customCategories
+            .filter { $0.scope == 2 || $0.scope == (isIncome ? 1 : 0) }
+            .map { $0.label }
+        return presets + customs.filter { !presets.contains($0) }
+    }
+    private func customCat(label: String) -> CustomCategory? {
+        store.data.customCategories.first { $0.label == label }
+    }
+
+    // v1-48 beautified calculator with live result
+    private var liveResult: (text: String, hint: String, ok: Bool) {
+        let raw = amountText
+        if raw.isEmpty { return ("= 0.00", isIncome ? "收入 · HK$0.00" : "支出 · HK$0.00", false) }
+        var trimmed = raw
+        var incomplete = false
+        while let last = trimmed.last, "+-×÷*/.".contains(last) {
+            trimmed.removeLast(); incomplete = true
+        }
+        if trimmed.contains("÷0") && evalAmount(trimmed) == nil {
+            return ("= —", "唔可以除以零", false)
+        }
+        guard let cents = evalAmount(trimmed) else {
+            return ("= —", "未計完，繼續入數", false)
+        }
+        let value = Double(cents) / 100
+        let fmt = NumberFormatter()
+        fmt.numberStyle = .decimal
+        fmt.minimumFractionDigits = 2
+        fmt.maximumFractionDigits = 2
+        let num = fmt.string(from: NSNumber(value: value)) ?? String(format: "%.2f", value)
+        if cents <= 0 { return ("= \(num)", "金額要大過 0", false) }
+        if incomplete { return ("= \(num)", "未計完，繼續入數", true) }
+        return ("= \(num)", (isIncome ? "收入" : "支出") + " · HK$\(num)", true)
+    }
+    private var prettyExpression: String {
+        if amountText.isEmpty { return "0" }
+        var out = ""
+        var num = ""
+        func flush() {
+            if let v = Double(num) {
+                let fmt = NumberFormatter()
+                fmt.numberStyle = .decimal
+                fmt.maximumFractionDigits = 2
+                out += fmt.string(from: NSNumber(value: v)) ?? num
+            } else { out += num }
+            num = ""
+        }
+        for ch in amountText {
+            if "+-×÷".contains(ch) {
+                flush()
+                out += " \(ch) "
+            } else { num.append(ch) }
+        }
+        flush()
+        return out
+    }
+    private var calculatorCard: some View {
+        let live = liveResult
+        return VStack(alignment: .trailing, spacing: 4) {
+            HStack {
+                Text(isIncome ? "收入" : "支出")
+                    .font(.caption.bold()).foregroundColor(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 2)
+                    .background(Color.green)   // expense is green too (Android v1-111)
+                    .clipShape(Capsule())
+                Text("⚡ 即時計算").font(.caption).foregroundColor(.secondary)
+                Spacer()
+            }
+            Text(prettyExpression)
+                .font(.title2.bold())
+                .lineLimit(1).minimumScaleFactor(0.5)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            Divider()
+            HStack {
+                Text(live.hint).font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Text(live.text)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundColor(live.ok ? .green : .secondary)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+            }
+        }
+        .padding(12)
+        .background(LinearGradient(colors: [Color(hex: store.data.settings.themeHex).opacity(0.18),
+                                            Color(.secondarySystemBackground)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private var calculatorKeys: some View {
+        let rows: [[String]] = [
+            ["C", "⌫", "÷", "×"],
+            ["7", "8", "9", "-"],
+            ["4", "5", "6", "+"],
+            ["1", "2", "3", "="],
+            ["00", "0", ".", "✓"],
+        ]
+        return VStack(spacing: 8) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 8) {
+                    ForEach(row, id: \.self) { key in
+                        Button { pressKey(key) } label: {
+                            Text(key)
+                                .font(.title3.bold())
+                                .frame(maxWidth: .infinity, minHeight: 52)
+                                .background(keyColor(key))
+                                .foregroundColor(keyForeground(key))
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .buttonStyle(CalcKeyStyle())
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .background(Color(.secondarySystemBackground).opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private func keyColor(_ key: String) -> Color {
+        switch key {
+        case "=": return Color(hex: store.data.settings.themeHex)
+        case "✓": return .green
+        case "C": return Color.red.opacity(0.15)
+        case "⌫": return Color(.systemGray5)
+        case "÷", "×", "-", "+": return Color(hex: store.data.settings.themeHex).opacity(0.18)
+        default: return Color(.systemBackground)
+        }
+    }
+    private func keyForeground(_ key: String) -> Color {
+        switch key {
+        case "=", "✓": return .white
+        case "C": return .red
+        case "÷", "×", "-", "+": return Color(hex: store.data.settings.themeHex)
+        default: return .primary
+        }
+    }
+    private func pressKey(_ key: String) {
+        switch key {
+        case "C": amountText = ""
+        case "⌫": if !amountText.isEmpty { amountText.removeLast() }
+        case "=":
+            if let cents = evalAmount(amountText) {
+                amountText = String(format: "%.2f", Double(cents) / 100)
+            }
+        case "✓": save()
+        case "÷", "×", "-", "+":
+            if amountText.isEmpty && key != "-" { return }
+            if let last = amountText.last, "+-×÷".contains(last) { amountText.removeLast() }
+            amountText += key
+        case ".":
+            let parts = amountText.split(whereSeparator: { "+-×÷".contains($0) })
+            if parts.last?.contains(".") == true { return }
+            amountText += amountText.isEmpty || "+-×÷".contains(amountText.last ?? " ") ? "0." : "."
+        default:
+            amountText += key
+        }
+    }
+    private func categoryTotals(_ exps: [Expense]) -> [(String, Int)] {
+        var dict: [String: Int] = [:]
+        for e in exps where !e.isIncome { dict[e.category, default: 0] += e.amountCents }
+        return dict.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+    private var canSave: Bool {
+        !category.isEmpty && (evalAmount(amountText) ?? 0) > 0
+    }
+    @discardableResult
+    private func save() -> Bool {
+        guard let cents = evalAmount(amountText), cents > 0 else {
+            saveError = "儲存失敗：金額要大過 0"; return false
+        }
+        guard !category.isEmpty else {
+            saveError = "儲存失敗：未揀種類"; return false
+        }
+        store.data.expenses.append(Expense(date: date.dayStart, amountCents: cents,
+                                           isIncome: isIncome, category: category,
+                                           catEmoji: firstEmoji(category), note: note))
+        amountText = ""; note = ""; category = ""; saveError = ""
+        return true
+    }
+}
+
+/// Evaluate simple + - * / expressions, return cents
+func evalAmount(_ text: String) -> Int? {
+    let s = text.replacingOccurrences(of: "×", with: "*").replacingOccurrences(of: "÷", with: "/")
+        .replacingOccurrences(of: " ", with: "")
+    guard !s.isEmpty else { return nil }
+    // tokenise
+    var tokens: [String] = []
+    var cur = ""
+    for ch in s {
+        if "+-*/".contains(ch) {
+            if cur.isEmpty && ch == "-" { cur = "-"; continue }
+            guard !cur.isEmpty else { return nil }
+            tokens.append(cur); tokens.append(String(ch)); cur = ""
+        } else if ch.isNumber || ch == "." { cur.append(ch) }
+        else { return nil }
+    }
+    guard !cur.isEmpty else { return nil }
+    tokens.append(cur)
+    var nums: [Double] = []
+    var ops: [String] = []
+    for (i, tok) in tokens.enumerated() {
+        if i % 2 == 0 {
+            guard let v = Double(tok) else { return nil }
+            nums.append(v)
+        } else { ops.append(tok) }
+    }
+    guard nums.count == ops.count + 1 else { return nil }
+    // * / first
+    var i = 0
+    while i < ops.count {
+        if ops[i] == "*" || ops[i] == "/" {
+            if ops[i] == "/" && nums[i + 1] == 0 { return nil }
+            nums[i] = ops[i] == "*" ? nums[i] * nums[i + 1] : nums[i] / nums[i + 1]
+            nums.remove(at: i + 1); ops.remove(at: i)
+        } else { i += 1 }
+    }
+    var result = nums[0]
+    for (j, op) in ops.enumerated() {
+        result = op == "+" ? result + nums[j + 1] : result - nums[j + 1]
+    }
+    return Int((result * 100).rounded())
+}
+
+struct ExpenseEditView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State var expense: Expense
+    @State private var amountText: String = ""
+    private var editCategories: [String] {
+        var list = expense.isIncome ? incomeCategories : expenseCategories
+        for cc in store.data.customCategories
+        where cc.scope == 2 || cc.scope == (expense.isIncome ? 1 : 0) {
+            if !list.contains(cc.label) { list.append(cc.label) }
+        }
+        if !expense.category.isEmpty && !list.contains(expense.category) {
+            list.append(expense.category)   // deleted custom category: keep selectable
+        }
+        return list
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("金額", text: $amountText).keyboardType(.decimalPad)
+                Picker("種類", selection: $expense.category) {
+                    ForEach(editCategories, id: \.self) { Text($0).tag($0) }
+                }
+                TextField("內容", text: $expense.note)
+                DatePicker("日期", selection: $expense.date, displayedComponents: .date)
+            }
+            .navigationTitle("編輯紀錄")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button {
+                        if let c = evalAmount(amountText) { expense.amountCents = c }
+                        expense.catEmoji = firstEmoji(expense.category)
+                        if let idx = store.data.expenses.firstIndex(where: { $0.id == expense.id }) {
+                            store.data.expenses[idx] = expense
+                        }
+                        dismiss()
+                    } label: { Text("儲存").bold().foregroundColor(.red) }
+                }
+            }
+            .onAppear { amountText = String(format: "%.2f", Double(expense.amountCents) / 100) }
+        }
+    }
+}
+
+struct ShoppingTab: View {
+    @EnvironmentObject var store: Store
+    @State private var name = ""
+    @State private var priceText = ""
+    var body: some View {
+        List {
+            Section("新增") {
+                TextField("名稱", text: $name)
+                TextField("預計單價", text: $priceText).keyboardType(.decimalPad)
+                Button { 
+                    guard !name.isEmpty else { return }
+                    store.data.shopping.append(ShoppingItem(name: name, priceCents: evalAmount(priceText) ?? 0))
+                    name = ""; priceText = ""
+                } label: { Text("加入清單").bold().foregroundColor(.red) }
+            }
+            Section("清單") {
+                ForEach(store.data.shopping.sorted { !$0.bought && $1.bought }) { item in
+                    HStack {
+                        Button { toggle(item) } label: {
+                            Image(systemName: item.bought ? "checkmark.square.fill" : "square")
+                        }
+                        Text(item.name).strikethrough(item.bought)
+                        if item.recorded { Text("✅已記入").font(.caption2).foregroundColor(.green) }
+                        Spacer()
+                        Stepper("x\(item.qty)", value: qtyBinding(item), in: 1...99).fixedSize()
+                        Text(money(item.priceCents * item.qty)).foregroundColor(.secondary)
+                    }
+                }
+                .onDelete { idx in
+                    let sorted = store.data.shopping.sorted { !$0.bought && $1.bought }
+                    for i in idx { store.data.shopping.removeAll { $0.id == sorted[i].id } }
+                }
+                let unbought = store.data.shopping.filter { !$0.bought }.reduce(0) { $0 + $1.priceCents * $1.qty }
+                Text("未買總額 \(money(unbought))")
+                Button { recordBought() } label: {
+                    Text("🧾 將已買記入記數").bold().foregroundColor(.red)
+                }
+                    .disabled(!store.data.shopping.contains { $0.bought && !$0.recorded })
+                Button("清除已買", role: .destructive) {
+                    store.data.shopping.removeAll { $0.bought }
+                }
+            }
+        }
+    }
+    private func toggle(_ item: ShoppingItem) {
+        if let i = store.data.shopping.firstIndex(where: { $0.id == item.id }) {
+            store.data.shopping[i].bought.toggle()
+        }
+    }
+    private func qtyBinding(_ item: ShoppingItem) -> Binding<Int> {
+        Binding(get: { store.data.shopping.first(where: { $0.id == item.id })?.qty ?? 1 },
+                set: { v in
+                    if let i = store.data.shopping.firstIndex(where: { $0.id == item.id }) {
+                        store.data.shopping[i].qty = v
+                    }
+                })
+    }
+    private func recordBought() {
+        let items = store.data.shopping.filter { $0.bought && !$0.recorded }
+        let total = items.reduce(0) { $0 + $1.priceCents * $1.qty }
+        guard total > 0 else { return }
+        store.data.expenses.append(Expense(date: Date().dayStart, amountCents: total, isIncome: false,
+                                           category: "🛍️購物",
+                                           note: items.map { $0.name }.joined(separator: "、")))
+        for item in items {
+            if let i = store.data.shopping.firstIndex(where: { $0.id == item.id }) {
+                store.data.shopping[i].recorded = true
+            }
+        }
+    }
+}
+
+struct FixedTab: View {
+    @EnvironmentObject var store: Store
+    let month: Date
+    @State private var name = ""
+    @State private var amountText = ""
+    var body: some View {
+        List {
+            Section { OverviewCard(month: month) }
+            Section("固定每月開支") {
+                ForEach(store.data.fixed) { item in
+                    HStack { Text(item.name); Spacer(); Text(money(item.amountCents)) }
+                }
+                .onDelete { store.data.fixed.remove(atOffsets: $0) }
+                Text("固定開支總數 \(money(store.data.fixed.reduce(0) { $0 + $1.amountCents }))").bold()
+            }
+            Section("新增（例如供樓／停車場／電費）") {
+                TextField("名稱", text: $name)
+                TextField("金額", text: $amountText).keyboardType(.decimalPad)
+                Button {
+                    guard !name.isEmpty, let c = evalAmount(amountText) else { return }
+                    store.data.fixed.append(FixedItem(name: name, amountCents: c))
+                    name = ""; amountText = ""
+                } label: { Text("加入").bold().foregroundColor(.red) }
+            }
+            Section("預算上限") {
+                HStack {
+                    Text("每月上限")
+                    Spacer()
+                    TextField("0 = 不設", value: Binding(
+                        get: { Double(store.data.pay.budgetCapCents) / 100 },
+                        set: { store.data.pay.budgetCapCents = Int($0 * 100) }),
+                        format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+                let m = store.monthMoney(month)
+                let total = m.expense + m.fixed
+                if store.data.pay.budgetCapCents > 0 {
+                    Text(total > store.data.pay.budgetCapCents
+                         ? "⚠️ 已超支 \(money(total - store.data.pay.budgetCapCents))"
+                         : "仲剩 \(money(store.data.pay.budgetCapCents - total))")
+                        .foregroundColor(total > store.data.pay.budgetCapCents ? .red : .green)
+                }
+            }
+        }
+    }
+}
+
+struct PayTab: View {
+    @EnvironmentObject var store: Store
+    let month: Date
+    @State private var rowName = ""
+    @State private var rowAmount = ""
+    @State private var rowDeduction = false
+    var body: some View {
+        List {
+            Section { OverviewCard(month: month) }
+            Section("人工設定") {
+                moneyField("月薪", Binding(get: { store.data.pay.monthlySalaryCents },
+                                           set: { store.data.pay.monthlySalaryCents = $0 }))
+                moneyField("OT 時薪", Binding(get: { store.data.pay.otRateCents },
+                                              set: { store.data.pay.otRateCents = $0 }))
+                HStack {
+                    Text("本月 OT 小時"); Spacer()
+                    TextField("0", value: $store.data.pay.otHours, format: .number)
+                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                }
+            }
+            Section("每班人工（跟實際排班計）") {
+                ForEach(store.allShiftNames, id: \.self) { name in
+                    moneyField("\(store.data.settings.shiftDisplayNames[name] ?? name) 班", Binding(
+                        get: { store.data.pay.shiftPayCents[name] ?? 0 },
+                        set: { store.data.pay.shiftPayCents[name] = $0 }))
+                }
+            }
+            Section("自訂項目") {
+                ForEach(store.data.pay.customRows) { row in
+                    HStack {
+                        Text(row.name); Spacer()
+                        Text((row.isDeduction ? "-" : "+") + money(row.amountCents))
+                    }
+                }
+                .onDelete { store.data.pay.customRows.remove(atOffsets: $0) }
+                TextField("項目名（津貼／獎金／強積金扣減…）", text: $rowName)
+                TextField("金額", text: $rowAmount).keyboardType(.decimalPad)
+                Toggle("扣減項目", isOn: $rowDeduction)
+                Button {
+                    guard !rowName.isEmpty, let c = evalAmount(rowAmount) else { return }
+                    store.data.pay.customRows.append(PayRow(name: rowName, amountCents: c, isDeduction: rowDeduction))
+                    rowName = ""; rowAmount = ""; rowDeduction = false
+                } label: { Text("＋ 新增項目").bold().foregroundColor(.red) }
+            }
+        }
+    }
+    private func moneyField(_ label: String, _ cents: Binding<Int>) -> some View {
+        HStack {
+            Text(label); Spacer()
+            TextField("0", value: Binding(get: { Double(cents.wrappedValue) / 100 },
+                                          set: { cents.wrappedValue = Int($0 * 100) }),
+                      format: .number)
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+        }
+    }
+}
+
+struct CalcKeyStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
+// v1-49 custom category add/edit (name + emoji icon + scope)
+struct CustomCategoryEditView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) var dismiss
+    @State var cat: CustomCategory
+    let isNew: Bool
+    var onSave: (CustomCategory) -> Void = { _ in }
+    @State private var error = ""
+    var body: some View {
+        NavigationStack {
+            Form {
+                HStack {
+                    Text(cat.emoji.isEmpty ? "📌" : cat.emoji)
+                        .font(.largeTitle)
+                        .frame(width: 56, height: 56)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading) {
+                        TextField("種類名（例如寵物）", text: $cat.name)
+                        TextField("插圖 emoji（飛個 emoji 入去）", text: $cat.emoji)
+                            .onChange(of: cat.emoji) { v in
+                                let e = firstEmoji(v)
+                                if !e.isEmpty && e != v { cat.emoji = e }
+                            }
+                    }
+                }
+                Picker("適用範圍", selection: $cat.scope) {
+                    Text("只限支出").tag(0)
+                    Text("只限收入").tag(1)
+                    Text("支出收入都用").tag(2)
+                }
+                if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
+            }
+            .navigationTitle(isNew ? "＋ 自訂種類" : "編輯自訂種類")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button { save() } label: { Text("儲存").bold().foregroundColor(.red) }
+                        .disabled(cat.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+    private func save() {
+        cat.name = String(cat.name.trimmingCharacters(in: .whitespaces).prefix(12))
+        if cat.emoji.isEmpty { cat.emoji = "📌" }
+        let presets = expenseCategories + incomeCategories
+        let dupPreset = presets.contains(cat.label)
+        let dupCustom = store.data.customCategories.contains { $0.id != cat.id && $0.label == cat.label }
+        if dupPreset || dupCustom { error = "唔可以同現有種類重名"; return }
+        if let idx = store.data.customCategories.firstIndex(where: { $0.id == cat.id }) {
+            let old = store.data.customCategories[idx]
+            store.data.customCategories[idx] = cat
+            if old.label != cat.label {
+                for i in store.data.expenses.indices where store.data.expenses[i].category == old.label {
+                    store.data.expenses[i].category = cat.label
+                    store.data.expenses[i].catEmoji = cat.emoji
+                }
+            }
+        } else {
+            store.data.customCategories.append(cat)
+        }
+        onSave(cat)
+        dismiss()
+    }
+}

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- DaYDaY privacy manifest (synced with Android v1-126 packaging).
+     Current build: NO tracking, NO third-party SDKs (real ads are
+     disconnected, no AdMob SDK yet), data stays on device except what
+     the user explicitly sends (feedback form, their own Drive/Dropbox
+     backup, coarse location to Open-Meteo for weather). Those are
+     declared in App Store Connect App Privacy labels, not here.
+     When the Google Mobile Ads SDK is added at launch, merge Google's
+     SDK privacy manifest requirements: NSPrivacyTracking + tracking
+     domains + collected data types (identifiers / usage data) and any
+     accessed-API reasons Google lists, then re-check App Privacy. -->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key><false/>
+	<key>NSPrivacyTrackingDomains</key><array/>
+	<key>NSPrivacyCollectedDataTypes</key><array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key><array><string>CA92.1</string></array>
+		</dict>
+	</array>
+</dict>
+</plist>
