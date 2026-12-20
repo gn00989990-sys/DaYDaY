@@ -23,7 +23,7 @@ workflows:
       vars:
         XCODE_PROJECT: "DaYDaY.xcodeproj"
         XCODE_SCHEME: "DaYDaY"
-        BUNDLE_ID: "com.siusang.dayday"
+        BUNDLE_ID: "com.dayday.sang"
         # TODO (Codemagic UI > Environment variables): set APP_ID to your
         # App Store Connect numeric app id (App Information > Apple ID)
         # so the build number auto-increments past the latest TestFlight
