@@ -128,7 +128,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
 		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */,
 				B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */,
 			);
