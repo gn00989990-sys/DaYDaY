@@ -16,7 +16,7 @@ workflows:
     # (Codemagic rejects environment.integrations, and publishing
     # auth: integration requires workflow.integrations.app_store_connect).
     integrations:
-      app_store_connect: codemagic
+      app_store_connect: com.dayday.sang
     environment:
       xcode: latest
       cocoapods: default
