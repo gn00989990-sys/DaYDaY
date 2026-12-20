@@ -33,8 +33,8 @@ workflows:
       #   CERTIFICATE_PRIVATE_KEY  = private key (.pem contents) for the
       #                              distribution certificate Codemagic creates
       # Add the group here after creating it:
-      # groups:
-      #   - dayday_signing
+      groups:
+        - dayday_signing
     triggering:
       events:
         - push
