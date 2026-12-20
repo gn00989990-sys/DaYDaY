@@ -171,7 +171,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.126;
-				PRODUCT_BUNDLE_IDENTIFIER = com.siusang.dayday;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.9;
@@ -192,7 +192,7 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
 				MARKETING_VERSION = 1.126;
-				PRODUCT_BUNDLE_IDENTIFIER = com.siusang.dayday;
+				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.9;
