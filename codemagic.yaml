@@ -49,7 +49,7 @@ workflows:
             --type IOS_APP_STORE \
             --create
           keychain add-certificates
-          xcode-project use-profiles
+          xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT" --verbose
       - name: Set build number (latest TestFlight + 1, fallback 129)
         script: |
           cd "$CM_BUILD_DIR"
