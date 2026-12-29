@@ -28,7 +28,7 @@ workflows:
         # App Store Connect numeric app id (App Information > Apple ID)
         # so the build number auto-increments past the latest TestFlight
         # build. Until then the fallback build number is 129.
-        # APP_ID: ""   # <- set in Codemagic UI, not here
+        APP_ID: "6849742456"
       # TODO (Codemagic UI > Environment variables, group "dayday_signing"):
       #   CERTIFICATE_PRIVATE_KEY  = private key (.pem contents) for the
       #                              distribution certificate Codemagic creates
@@ -73,11 +73,9 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        submit_to_testflight: true
+        submit_to_testflight: false
         # TODO: rename to your TestFlight beta group, or remove beta_groups
         # to only upload (you then add testers manually in App Store Connect).
-        beta_groups:
-          - Internal Testers
         submit_to_app_store: false
 
   # Android note: DaYDaY Android is a manual-build Java project (no Gradle),
