@@ -315,6 +315,9 @@ struct AppSettings: Codable, Equatable {
     var fluorescentEnabled: Bool = false
     var fluorescentHex: String = "#39FF14"
     var shiftDisplayNames: [String: String] = [:]   // shift name -> display name (rename)
+    var backgroundImageName: String = ""            // v1-274 背景相檔名(Documents)
+    var backgroundImageAlpha: Double = 0.35         // 背景相不透明度
+    var shiftAlarms: [String: String] = [:]         // 班次 -> "HH:mm|提早分鐘" 空=無
 }
 
 // Backward-compatible decoding: old saved data (pre v1-46) lacks new keys.
@@ -328,7 +331,8 @@ extension AppSettings {
              savedColorTrios, uiScale, homeAlpha, shiftAlpha, shiftDisplayMode,
              defaultHomeMode, autoTextColor, weatherEffects, appLockEnabled,
              testModeFree, referralCode, referralQualified, fluorescentEnabled,
-             fluorescentHex, shiftDisplayNames
+             fluorescentHex, shiftDisplayNames, backgroundImageName,
+             backgroundImageAlpha, shiftAlarms
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -365,6 +369,9 @@ extension AppSettings {
         fluorescentEnabled = try c.decodeIfPresent(Bool.self, forKey: .fluorescentEnabled) ?? d.fluorescentEnabled
         fluorescentHex = try c.decodeIfPresent(String.self, forKey: .fluorescentHex) ?? d.fluorescentHex
         shiftDisplayNames = try c.decodeIfPresent([String: String].self, forKey: .shiftDisplayNames) ?? d.shiftDisplayNames
+        backgroundImageName = try c.decodeIfPresent(String.self, forKey: .backgroundImageName) ?? d.backgroundImageName
+        backgroundImageAlpha = try c.decodeIfPresent(Double.self, forKey: .backgroundImageAlpha) ?? d.backgroundImageAlpha
+        shiftAlarms = try c.decodeIfPresent([String: String].self, forKey: .shiftAlarms) ?? d.shiftAlarms
     }
 }
 

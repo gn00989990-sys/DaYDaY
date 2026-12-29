@@ -183,6 +183,49 @@ final class Store: ObservableObject {
     func rescheduleAll() {
         for e in data.events { scheduleReminder(e) }
         for a in data.anniversaries { scheduleAnniversary(a) }
+        scheduleShiftAlarms()
+    }
+    /// v1-274 班次鬧鐘(Android v1-258~269對齊):每班次時間+提早,
+    /// 跟更表排未來60日本地通知。iOS唔可以全屏響鈴,靜音/專注可靜咗。
+    func scheduleShiftAlarms() {
+        let center = UNUserNotificationCenter.current()
+        center.getPendingNotificationRequests { reqs in
+            let old = reqs.map(\.identifier).filter { $0.hasPrefix("shift-alarm-") }
+            center.removePendingNotificationRequests(withIdentifiers: old)
+            let alarms = self.data.settings.shiftAlarms
+            guard !alarms.isEmpty else { return }
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                guard granted else { return }
+                let cal = Calendar.hk
+                for offset in 0..<60 {
+                    guard let day = cal.date(byAdding: .day, value: offset, to: Date().dayStart) else { continue }
+                    let name = self.rawShift(on: day)
+                    guard let spec = alarms[name], !spec.isEmpty else { continue }
+                    let parts = spec.split(separator: "|")
+                    let hm = parts[0].split(separator: ":")
+                    guard hm.count == 2, let h = Int(hm[0]), let m = Int(hm[1]) else { continue }
+                    let early = parts.count > 1 ? (Int(parts[1]) ?? 0) : 0
+                    guard let fire0 = cal.date(bySettingHour: h, minute: m, second: 0, of: day) else { continue }
+                    let fire = fire0.addingTimeInterval(-Double(early) * 60)
+                    guard fire > Date() else { continue }
+                    let content = UNMutableNotificationContent()
+                    content.title = "⏰ DaYDaY \(self.shiftLabel(name))班"
+                    content.body = early > 0 ? "提早\(early)分鐘提醒" : "班次鬧鐘"
+                    content.sound = .default
+                    let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                    center.add(UNNotificationRequest(
+                        identifier: "shift-alarm-\(day.key)-\(name)",
+                        content: content,
+                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+                }
+            }
+        }
+    }
+    var backgroundImageURL: URL? {
+        let n = data.settings.backgroundImageName
+        guard !n.isEmpty else { return nil }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(n)
     }
 
     // MARK: Anniversaries (v1-126 sync)

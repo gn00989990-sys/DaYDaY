@@ -1530,7 +1530,7 @@ struct MemoView: View {
         }
     }
     private var filtered: [CalEvent] {
-        var evs = store.data.events
+        var evs = store.data.events.filter { $0.end >= Date().dayStart.adding(days: -7) } // v1-274 已過去超過7日隱藏唔刪
         if filter == "★重要" { evs = evs.filter { $0.kind == .important } }
         if filter == "☑代辦" { evs = evs.filter { $0.kind == .todo } }
         return evs.sorted { a, b in

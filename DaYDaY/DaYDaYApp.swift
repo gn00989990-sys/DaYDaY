@@ -1,5 +1,6 @@
 import SwiftUI
 import LocalAuthentication
+import UIKit
 
 @main
 struct DaYDaYApp: App {
@@ -34,6 +35,12 @@ struct ContentView: View {
             let w272 = geo272.size.width
             let scale272 = min(max(w272 / 390.0, 0.85), 1.15)
             ZStack {
+            if let url = store.backgroundImageURL,
+               let img = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: img).resizable().scaledToFill()
+                    .opacity(store.data.settings.backgroundImageAlpha)
+                    .ignoresSafeArea()
+            }
             if !store.data.settings.languageChosen {
                 LanguageSelectionView()
             } else if needsUiSetup && !uiSetupDone {

@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 import CryptoKit
+import PhotosUI
 
 /// DaYDaY iOS settings, synced to Android v1-126 (secondary UI).
 /// Honest limits: StoreKit purchases and the referral backend are NOT
@@ -27,6 +28,7 @@ struct SettingsView: View {
     @AppStorage("dayday.fakeAdLastShown") private var fakeAdLastShown = 0.0
     @State private var cloudBusy = false
     @State private var cloudRefresh = 0
+    @State private var bgPickerItem: PhotosPickerItem? = nil
 
     private let presetTrios: [[String]] = [
         ["#4F46E5", "#E0E7FF", "#FFFFFF"],
@@ -42,6 +44,8 @@ struct SettingsView: View {
             List {
                 toolboxHeader
                 shiftSection
+                shiftAlarmSection
+                backgroundSection
                 themeSection
                 pageSection
                 supportSection
@@ -70,7 +74,7 @@ struct SettingsView: View {
                 }
                 Section("關於") {
                     Text("DaYDaY 班表月曆 iOS")
-                    Text("現在使用版本 1.126").foregroundColor(.secondary)
+                    Text("現在使用版本 1.274（對齊 Android v1-274）").foregroundColor(.secondary)
                     if store.data.settings.testModeFree {
                         Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
                     }
@@ -231,6 +235,92 @@ struct SettingsView: View {
                     store.data.settings.shiftDisplayNames[name] = trimmed
                 }
             })
+    }
+
+    // MARK: - v1-274 班次鬧鐘 + 背景相
+    private var shiftAlarmSection: some View {
+        Section("⏰ 班次鬧鐘") {
+            ForEach(store.allShiftNames, id: \.self) { name in
+                HStack {
+                    Text(store.shiftLabel(name) + "班")
+                    Spacer()
+                    if let spec = store.data.settings.shiftAlarms[name], !spec.isEmpty {
+                        Text(spec.replacingOccurrences(of: "|", with: " 提早") + (spec.contains("|0") ? "" : "分"))
+                            .foregroundColor(.secondary)
+                        Button("清除") {
+                            store.data.settings.shiftAlarms[name] = nil
+                            store.scheduleShiftAlarms()
+                        }.font(.caption)
+                    } else {
+                        Text("無").foregroundColor(.secondary)
+                    }
+                }
+                HStack {
+                    ForEach([0, 15, 30, 60], id: \.self) { early in
+                        Button(early == 0 ? "準時" : "提早\(early)分") {
+                            let cur = store.data.settings.shiftAlarms[name] ?? "07:00|0"
+                            let hm = cur.split(separator: "|").first.map(String.init) ?? "07:00"
+                            store.data.settings.shiftAlarms[name] = "\(hm)|\(early)"
+                            store.scheduleShiftAlarms()
+                        }.font(.caption)
+                    }
+                    DatePicker("", selection: Binding(
+                        get: {
+                            let spec = store.data.settings.shiftAlarms[name] ?? "07:00|0"
+                            let hm = spec.split(separator: "|").first?.split(separator: ":") ?? []
+                            var c = DateComponents(); c.hour = hm.count > 0 ? Int(hm[0]) ?? 7 : 7
+                            c.minute = hm.count > 1 ? Int(hm[1]) ?? 0 : 0
+                            return Calendar.hk.date(from: c) ?? Date()
+                        },
+                        set: { d in
+                            let c = Calendar.hk.dateComponents([.hour, .minute], from: d)
+                            let cur = store.data.settings.shiftAlarms[name] ?? "07:00|0"
+                            let early = cur.split(separator: "|").dropFirst().first.map(String.init) ?? "0"
+                            store.data.settings.shiftAlarms[name] =
+                                String(format: "%02d:%02d|%@", c.hour ?? 7, c.minute ?? 0, early)
+                            store.scheduleShiftAlarms()
+                        }), displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                }
+            }
+            Text("跟更表排未來60日。iOS係通知加聲，唔係全屏響鈴，靜音／專注模式可能會靜咗，重要日子請另設電話鬧鐘。")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+    private var backgroundSection: some View {
+        Section("🖼️ 背景設定") {
+            PhotosPicker(selection: $bgPickerItem, matching: .images) {
+                Text(store.data.settings.backgroundImageName.isEmpty ? "揀背景相" : "換背景相")
+            }
+            .onChange(of: bgPickerItem) { item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        let name = "dayday-background.jpg"
+                        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                            .appendingPathComponent(name)
+                        try? data.write(to: url, options: .atomic)
+                        store.data.settings.backgroundImageName = name
+                        message = "背景相已套用"
+                    }
+                }
+            }
+            if !store.data.settings.backgroundImageName.isEmpty {
+                VStack(alignment: .leading) {
+                    HStack {
+                        Text("背景相不透明度"); Spacer()
+                        Text("\(Int((store.data.settings.backgroundImageAlpha * 100).rounded()))%")
+                            .foregroundColor(.secondary)
+                    }
+                    Slider(value: $store.data.settings.backgroundImageAlpha, in: 0.05...1, step: 0.05)
+                }
+                Button("移除背景相", role: .destructive) {
+                    store.data.settings.backgroundImageName = ""
+                }
+            }
+            Text("背景相鋪滿主頁後面，UI位置跟畫面闊度自動調整，同Android一樣。")
+                .font(.caption).foregroundColor(.secondary)
+        }
     }
 
     // MARK: - Theme / colour library / random pairing
