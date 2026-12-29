@@ -1,0 +1,482 @@
+import AuthenticationServices
+import CryptoKit
+import Foundation
+import Security
+import UIKit
+
+// MARK: - Cloud sync: Google Drive (appDataFolder) + Dropbox (App folder)
+//
+// Synced with Android v1-126. Same public client IDs as Android (public
+// IDs only — there are NO client secrets in this file, and none are
+// needed: both flows use OAuth 2.0 authorization code + PKCE).
+//   Google iOS client ID (project dayday-517904; bundle com.siusang.dayday
+//   must be registered on that iOS client in Google Cloud console):
+//     580404959743-2llfi2kttt96l0amndei5s54m8frn049.apps.googleusercontent.com
+//   Dropbox App key (app "DaYDaY Shift Calendar", App folder access,
+//   scopes files.content.write/read + files.metadata.read; redirect URI
+//   dayday://oauth/dropbox must stay registered in the Dropbox console):
+//     cbsbo3h3ycap2dp
+// Redirect schemes are declared in Info.plist (dayday +
+// com.googleusercontent.apps.580404959743-2llfi2kttt96l0amndei5s54m8frn049).
+// Payload is the same JSON as backup export, file name "dayday-backup.json"
+// in the Drive appDataFolder / Dropbox app folder, so Android ⇄ iOS
+// backups are interchangeable.
+//
+// Tokens live in the Keychain (this-device-only, after-first-unlock),
+// never in UserDefaults. Access tokens are refreshed automatically;
+// a failed refresh throws .needsReconnect so the UI can ask the user to
+// connect again. OneDrive was dropped on Android — do not re-add.
+//
+// ⚠️ Written on Linux, NOT compiled with Xcode and NOT tested against
+// live Google/Dropbox accounts. First TestFlight build must verify:
+// connect → upload → delete app data → download → restore, for both
+// providers, before telling users cloud sync works. Settings UI is wired
+// to the APIs below but remains device-untested.
+enum CloudConfig {
+    static let googleClientID = "580404959743-2llfi2kttt96l0amndei5s54m8frn049.apps.googleusercontent.com"
+    static let dropboxAppKey = "cbsbo3h3ycap2dp"
+    static let backupFileName = "dayday-backup.json"
+    /// Reversed-client-ID scheme Google expects for iOS clients.
+    static var googleRedirectScheme: String {
+        "com.googleusercontent.apps." +
+            googleClientID.replacingOccurrences(of: ".apps.googleusercontent.com", with: "")
+    }
+    static var googleRedirectURI: String { "\(googleRedirectScheme):/oauth2redirect" }
+    static let dropboxRedirectURI = "dayday://oauth/dropbox"
+}
+
+enum CloudProvider: String, CaseIterable {
+    case googleDrive
+    case dropbox
+    var displayName: String { self == .googleDrive ? "Google Drive" : "Dropbox" }
+}
+
+enum CloudSyncError: LocalizedError {
+    case cancelled
+    case notConnected(CloudProvider)
+    case needsReconnect(CloudProvider)
+    case backupNotFound(CloudProvider)
+    case http(Int, String)
+    case invalidResponse(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .cancelled: return "已取消連接。"
+        case .notConnected(let p): return "未連接 \(p.displayName)，請先連接。"
+        case .needsReconnect(let p): return "\(p.displayName) 登入已過期，請重新連接。"
+        case .backupNotFound(let p): return "\(p.displayName) 入面搵唔到備份檔。"
+        case .http(let code, let body): return "雲端伺服器回覆 \(code)：\(body.prefix(200))"
+        case .invalidResponse(let what): return "雲端回覆唔啱格式（\(what)）。"
+        }
+    }
+}
+
+@MainActor
+final class CloudSync {
+    static let shared = CloudSync()
+    private init() {}
+
+    private var authSession: ASWebAuthenticationSession?
+    private let presentationProvider = CloudPresentationProvider()
+
+    // MARK: Public API (all async throws; call from Settings UI)
+
+    func isConnected(_ provider: CloudProvider) -> Bool {
+        Keychain.load(account: provider.rawValue) != nil
+    }
+
+    /// Interactive OAuth connect (system browser sheet + PKCE).
+    func connect(_ provider: CloudProvider) async throws {
+        let verifier = Self.makeCodeVerifier()
+        let state = Self.randomString(length: 24)
+        let url = try authorizeURL(provider: provider, verifier: verifier, state: state)
+        let scheme = provider == .googleDrive
+            ? CloudConfig.googleRedirectScheme : "dayday"
+        let callback = try await authenticate(url: url, callbackScheme: scheme)
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
+            .queryItems ?? []
+        func value(_ name: String) -> String? {
+            items.first { $0.name == name }?.value
+        }
+        guard value("state") == state else {
+            throw CloudSyncError.invalidResponse("state mismatch")
+        }
+        guard let code = value("code") else {
+            throw CloudSyncError.invalidResponse(value("error") ?? "no code")
+        }
+        let token = try await exchangeCode(provider: provider, code: code,
+                                           verifier: verifier)
+        try save(token, for: provider)
+    }
+
+    func disconnect(_ provider: CloudProvider) {
+        Keychain.delete(account: provider.rawValue)
+    }
+
+    /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
+    func uploadBackup(_ data: Data, to provider: CloudProvider) async throws {
+        let access = try await validAccessToken(provider)
+        switch provider {
+        case .googleDrive: try await driveUpload(data, accessToken: access)
+        case .dropbox: try await dropboxUpload(data, accessToken: access)
+        }
+        UserDefaults.standard.set(Date().timeIntervalSince1970,
+                                  forKey: "dayday.cloud.lastUpload.\(provider.rawValue)")
+    }
+
+    /// Download backup JSON; feed the result to Store.importData(_:).
+    func downloadBackup(from provider: CloudProvider) async throws -> Data {
+        let access = try await validAccessToken(provider)
+        switch provider {
+        case .googleDrive: return try await driveDownload(accessToken: access)
+        case .dropbox: return try await dropboxDownload(accessToken: access)
+        }
+    }
+
+    func lastUploadDate(_ provider: CloudProvider) -> Date? {
+        let t = UserDefaults.standard.double(
+            forKey: "dayday.cloud.lastUpload.\(provider.rawValue)")
+        return t > 0 ? Date(timeIntervalSince1970: t) : nil
+    }
+
+    // MARK: OAuth plumbing
+
+    private func authorizeURL(provider: CloudProvider, verifier: String,
+                              state: String) throws -> URL {
+        var c: URLComponents
+        switch provider {
+        case .googleDrive:
+            c = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+            c.queryItems = [
+                .init(name: "client_id", value: CloudConfig.googleClientID),
+                .init(name: "redirect_uri", value: CloudConfig.googleRedirectURI),
+                .init(name: "response_type", value: "code"),
+                .init(name: "scope", value: "https://www.googleapis.com/auth/drive.appdata"),
+            ]
+        case .dropbox:
+            c = URLComponents(string: "https://www.dropbox.com/oauth2/authorize")!
+            c.queryItems = [
+                .init(name: "client_id", value: CloudConfig.dropboxAppKey),
+                .init(name: "redirect_uri", value: CloudConfig.dropboxRedirectURI),
+                .init(name: "response_type", value: "code"),
+                .init(name: "token_access_type", value: "offline"),
+                .init(name: "scope",
+                      value: "files.content.write files.content.read files.metadata.read"),
+            ]
+        }
+        c.queryItems! += [
+            .init(name: "code_challenge", value: Self.codeChallenge(for: verifier)),
+            .init(name: "code_challenge_method", value: "S256"),
+            .init(name: "state", value: state),
+        ]
+        guard let url = c.url else {
+            throw CloudSyncError.invalidResponse("authorize URL")
+        }
+        return url
+    }
+
+    private func authenticate(url: URL, callbackScheme: String) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            let session = ASWebAuthenticationSession(
+                url: url, callbackURLScheme: callbackScheme
+            ) { [weak self] callbackURL, error in
+                self?.authSession = nil
+                if let callbackURL {
+                    continuation.resume(returning: callbackURL)
+                } else if let error = error as? ASWebAuthenticationSessionError,
+                          error.code == .canceledLogin {
+                    continuation.resume(throwing: CloudSyncError.cancelled)
+                } else {
+                    continuation.resume(throwing: error
+                        ?? CloudSyncError.invalidResponse("no callback"))
+                }
+            }
+            session.presentationContextProvider = presentationProvider
+            session.prefersEphemeralWebBrowserSession = false
+            authSession = session
+            if !session.start() {
+                authSession = nil
+                continuation.resume(throwing:
+                    CloudSyncError.invalidResponse("could not start auth session"))
+            }
+        }
+    }
+
+    private struct Token: Codable {
+        var accessToken: String
+        var refreshToken: String?
+        var expiresAt: Date
+    }
+
+    private func tokenEndpoint(_ provider: CloudProvider) -> URL {
+        provider == .googleDrive
+            ? URL(string: "https://oauth2.googleapis.com/token")!
+            : URL(string: "https://api.dropboxapi.com/oauth2/token")!
+    }
+
+    private func exchangeCode(provider: CloudProvider, code: String,
+                              verifier: String) async throws -> Token {
+        let clientID = provider == .googleDrive
+            ? CloudConfig.googleClientID : CloudConfig.dropboxAppKey
+        let redirect = provider == .googleDrive
+            ? CloudConfig.googleRedirectURI : CloudConfig.dropboxRedirectURI
+        return try await postToken(provider: provider, fields: [
+            "grant_type": "authorization_code",
+            "code": code,
+            "client_id": clientID,
+            "redirect_uri": redirect,
+            "code_verifier": verifier,
+        ], existingRefreshToken: nil)
+    }
+
+    private func postToken(provider: CloudProvider, fields: [String: String],
+                           existingRefreshToken: String?) async throws -> Token {
+        var req = URLRequest(url: tokenEndpoint(provider))
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded",
+                     forHTTPHeaderField: "Content-Type")
+        req.httpBody = fields
+            .map { "\(Self.formEncode($0.key))=\(Self.formEncode($0.value))" }
+            .joined(separator: "&").data(using: .utf8)
+        let obj = try await jsonRequest(req)
+        guard let access = obj["access_token"] as? String else {
+            throw CloudSyncError.invalidResponse("access_token")
+        }
+        let lifetime = (obj["expires_in"] as? NSNumber)?.doubleValue ?? 3600
+        return Token(
+            accessToken: access,
+            refreshToken: (obj["refresh_token"] as? String) ?? existingRefreshToken,
+            expiresAt: Date().addingTimeInterval(lifetime))
+    }
+
+    private func validAccessToken(_ provider: CloudProvider) async throws -> String {
+        guard let token = load(provider) else {
+            throw CloudSyncError.notConnected(provider)
+        }
+        if token.expiresAt.timeIntervalSinceNow > 60 {
+            return token.accessToken
+        }
+        guard let refresh = token.refreshToken else {
+            throw CloudSyncError.needsReconnect(provider)
+        }
+        let clientID = provider == .googleDrive
+            ? CloudConfig.googleClientID : CloudConfig.dropboxAppKey
+        do {
+            let renewed = try await postToken(provider: provider, fields: [
+                "grant_type": "refresh_token",
+                "refresh_token": refresh,
+                "client_id": clientID,
+            ], existingRefreshToken: refresh)
+            try save(renewed, for: provider)
+            return renewed.accessToken
+        } catch {
+            throw CloudSyncError.needsReconnect(provider)
+        }
+    }
+
+    private func save(_ token: Token, for provider: CloudProvider) throws {
+        let data = try JSONEncoder().encode(token)
+        guard Keychain.save(data, account: provider.rawValue) else {
+            throw CloudSyncError.invalidResponse("keychain save")
+        }
+    }
+
+    private func load(_ provider: CloudProvider) -> Token? {
+        guard let data = Keychain.load(account: provider.rawValue) else { return nil }
+        return try? JSONDecoder().decode(Token.self, from: data)
+    }
+
+    // MARK: Google Drive (appDataFolder, REST v3)
+
+    private func driveFileID(accessToken: String) async throws -> String? {
+        var c = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
+        c.queryItems = [
+            .init(name: "spaces", value: "appDataFolder"),
+            .init(name: "q", value: "name='\(CloudConfig.backupFileName)'"),
+            .init(name: "fields", value: "files(id,name,modifiedTime)"),
+        ]
+        var req = URLRequest(url: c.url!)
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        let obj = try await jsonRequest(req)
+        let files = obj["files"] as? [[String: Any]] ?? []
+        return files.first?["id"] as? String
+    }
+
+    private func driveUpload(_ data: Data, accessToken: String) async throws {
+        if let fileID = try await driveFileID(accessToken: accessToken) {
+            var c = URLComponents(
+                string: "https://www.googleapis.com/upload/drive/v3/files/\(fileID)")!
+            c.queryItems = [.init(name: "uploadType", value: "media")]
+            var req = URLRequest(url: c.url!)
+            req.httpMethod = "PATCH"
+            req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = data
+            _ = try await jsonRequest(req)
+        } else {
+            let boundary = "dayday-\(UUID().uuidString)"
+            var c = URLComponents(
+                string: "https://www.googleapis.com/upload/drive/v3/files")!
+            c.queryItems = [.init(name: "uploadType", value: "multipart")]
+            var req = URLRequest(url: c.url!)
+            req.httpMethod = "POST"
+            req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            req.setValue("multipart/related; boundary=\(boundary)",
+                         forHTTPHeaderField: "Content-Type")
+            let metadata = #"{"name":"\#(CloudConfig.backupFileName)","parents":["appDataFolder"]}"#
+            var body = Data()
+            body.append("--\(boundary)\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n\(metadata)\r\n".data(using: .utf8)!)
+            body.append("--\(boundary)\r\nContent-Type: application/json\r\n\r\n".data(using: .utf8)!)
+            body.append(data)
+            body.append("\r\n--\(boundary)--".data(using: .utf8)!)
+            req.httpBody = body
+            _ = try await jsonRequest(req)
+        }
+    }
+
+    private func driveDownload(accessToken: String) async throws -> Data {
+        guard let fileID = try await driveFileID(accessToken: accessToken) else {
+            throw CloudSyncError.backupNotFound(.googleDrive)
+        }
+        var c = URLComponents(
+            string: "https://www.googleapis.com/drive/v3/files/\(fileID)")!
+        c.queryItems = [.init(name: "alt", value: "media")]
+        var req = URLRequest(url: c.url!)
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        return try await dataRequest(req)
+    }
+
+    // MARK: Dropbox (App folder, API v2)
+
+    private func dropboxUpload(_ data: Data, accessToken: String) async throws {
+        var req = URLRequest(
+            url: URL(string: "https://content.dropboxapi.com/2/files/upload")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        req.setValue(
+            #"{"path":"/\#(CloudConfig.backupFileName)","mode":"overwrite","mute":true}"#,
+            forHTTPHeaderField: "Dropbox-API-Arg")
+        req.httpBody = data
+        _ = try await jsonRequest(req)
+    }
+
+    private func dropboxDownload(accessToken: String) async throws -> Data {
+        var req = URLRequest(
+            url: URL(string: "https://content.dropboxapi.com/2/files/download")!)
+        req.httpMethod = "POST"
+        req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        req.setValue(#"{"path":"/\#(CloudConfig.backupFileName)"}"#,
+                     forHTTPHeaderField: "Dropbox-API-Arg")
+        do {
+            return try await dataRequest(req)
+        } catch CloudSyncError.http(409, _) {
+            throw CloudSyncError.backupNotFound(.dropbox)
+        }
+    }
+
+    // MARK: HTTP helpers
+
+    private func dataRequest(_ req: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw CloudSyncError.invalidResponse("not HTTP")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            throw CloudSyncError.http(http.statusCode,
+                                      String(decoding: data, as: UTF8.self))
+        }
+        return data
+    }
+
+    private func jsonRequest(_ req: URLRequest) async throws -> [String: Any] {
+        let data = try await dataRequest(req)
+        guard let obj = try JSONSerialization.jsonObject(with: data)
+                as? [String: Any] else {
+            throw CloudSyncError.invalidResponse("JSON object")
+        }
+        return obj
+    }
+
+    // MARK: PKCE / encoding helpers
+
+    private static func randomString(length: Int) -> String {
+        let chars = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return String((0..<length).map { _ in chars.randomElement()! })
+    }
+    private static func makeCodeVerifier() -> String { randomString(length: 64) }
+    private static func codeChallenge(for verifier: String) -> String {
+        let digest = SHA256.hash(data: Data(verifier.utf8))
+        return Data(digest).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+    private static func formEncode(_ s: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+}
+
+/// Separate non-isolated provider so the @MainActor CloudSync does not
+/// have to satisfy the (non-isolated) presentation-context requirement.
+/// ASWebAuthenticationSession calls this on the main thread.
+private final class CloudPresentationProvider: NSObject,
+    ASWebAuthenticationPresentationContextProviding {
+    func presentationAnchor(for session: ASWebAuthenticationSession)
+        -> ASPresentationAnchor {
+        MainActor.assumeIsolated {
+            let scene = UIApplication.shared.connectedScenes
+                .compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+                ?? UIApplication.shared.connectedScenes
+                    .compactMap { $0 as? UIWindowScene }.first
+            return scene?.windows.first { $0.isKeyWindow }
+                ?? scene?.windows.first
+                ?? ASPresentationAnchor()
+        }
+    }
+}
+
+// MARK: - Keychain (tokens only; simple generic-password helper)
+
+private enum Keychain {
+    private static let service = "com.siusang.dayday.cloud"
+
+    static func save(_ data: Data, account: String) -> Bool {
+        delete(account: account)
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecValueData as String: data,
+            kSecAttrAccessible as String:
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func load(account: String) -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess
+        else { return nil }
+        return item as? Data
+    }
+
+    static func delete(account: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+        ]
+        SecItemDelete(query as CFDictionary)
+    }
+}
