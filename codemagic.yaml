@@ -1,5 +1,5 @@
 # DaYDaY iOS — Codemagic CI packaging (synced to Android v1-126:
-# MARKETING_VERSION 1.126, CURRENT_PROJECT_VERSION 129)
+# MARKETING_VERSION 1.274, CURRENT_PROJECT_VERSION 131)
 # IMPORTANT: put the CONTENTS of this pack at the ROOT of your git repo
 # (codemagic.yaml, DaYDaY.xcodeproj/, DaYDaY/ side by side), then connect
 # the repo in Codemagic. See CODEMAGIC-GUIDE.md (中文步驟).
@@ -27,7 +27,7 @@ workflows:
         # TODO (Codemagic UI > Environment variables): set APP_ID to your
         # App Store Connect numeric app id (App Information > Apple ID)
         # so the build number auto-increments past the latest TestFlight
-        # build. Until then the fallback build number is 129.
+        # build. Until then the fallback build number is 131.
         APP_ID: "6849742456"
       # TODO (Codemagic UI > Environment variables, group "dayday_signing"):
       #   CERTIFICATE_PRIVATE_KEY  = private key (.pem contents) for the
@@ -50,14 +50,14 @@ workflows:
             --create
           keychain add-certificates
           xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT" --verbose
-      - name: Set build number (latest TestFlight + 1, fallback 129)
+      - name: Set build number (latest TestFlight + 1, fallback 131)
         script: |
           cd "$CM_BUILD_DIR"
-          NEXT=129
+          NEXT=131
           if [ -n "$APP_ID" ]; then
             LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_ID" 2>/dev/null || echo 128)
             NEXT=$(($LATEST + 1))
-            if [ "$NEXT" -lt 129 ]; then NEXT=129; fi
+            if [ "$NEXT" -lt 131 ]; then NEXT=131; fi
           fi
           echo "Build number: $NEXT"
           agvtool new-version -all "$NEXT"
