@@ -3,6 +3,7 @@ import PhotosUI
 import UIKit
 @preconcurrency import Vision
 import CoreImage
+import CoreVideo
 
 enum HomeMode: String, CaseIterable {
     case today, week, month, year
@@ -1911,18 +1912,25 @@ struct DiaryView: View {
             editNotice295 = "呢部機 iOS 版本唔支援去背（要 iOS 17 或以上），原圖冇郁"
         }
     }
-    @available(iOS 17.0, *)
+    // v297: availability 檢查放返入函數入面，唔好靠外層 #available
+    // 穿過 Task.detached 逃逸 closure，嗰度編譯器唔保證認到。
     nonisolated private static func liftSubject296(_ data: Data) -> Data? {
-        guard let img = UIImage(data: data), let cg = img.cgImage
+        guard #available(iOS 17.0, *),
+              let img = UIImage(data: data), let cg = img.cgImage
         else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
-        guard (try? handler.perform([request])) != nil,
-              let result = request.results?.first,
-              !result.allInstances.isEmpty,
-              let mask = try? result.generateScaledMaskForImage(
+        let mask: CVPixelBuffer
+        do {
+            try handler.perform([request])
+            guard let result = request.results?.first,
+                  !result.allInstances.isEmpty
+            else { return nil }
+            mask = try result.generateScaledMaskForImage(
                 forInstances: result.allInstances, from: handler)
-        else { return nil }
+        } catch {
+            return nil
+        }
         let input = CIImage(cgImage: cg)
         let maskImg = CIImage(cvPixelBuffer: mask)
         guard let filter = CIFilter(name: "CIBlendWithMask") else { return nil }

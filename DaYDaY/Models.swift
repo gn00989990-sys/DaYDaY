@@ -545,7 +545,7 @@ let presetIconLabel295: [String: String] = [
     "shopping": "購物", "food": "食飯", "rest": "休息", "important": "重要",
     "family": "家人", "study": "學習", "money": "財務", "other": "其他",
 ]
-func iconDisplay295(_ raw: String) -> String {
+func presetIconDisplay295(_ raw: String) -> String {
     if raw.hasPrefix("emoji:") { return String(raw.dropFirst(6)) }
     if let e = presetIconEmoji295[raw] { return e }
     if raw.isEmpty { return "" }
@@ -556,11 +556,11 @@ func iconDisplay295(_ raw: String) -> String {
     return raw
 }
 extension CalEvent {
-    var iconDisplay: String { iconDisplay295(icon) }
+    var iconDisplay: String { presetIconDisplay295(icon) }
 }
 extension Anniversary {
     var iconDisplay295: String {
-        let d = iconDisplay295(icon)
+        let d = presetIconDisplay295(icon)
         return d.isEmpty ? "🎂" : d
     }
 }

@@ -73,12 +73,18 @@ final class LocationHelper: NSObject, ObservableObject, CLLocationManagerDelegat
     private let manager = CLLocationManager()
     override init() {
         super.init()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        // v297: CLLocationManager delegate 只可以喺 main actor 設定，
+        // LocationHelper 係由 SwiftUI @StateObject 喺主線程建立。
+        MainActor.assumeIsolated {
+            manager.delegate = self
+            manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        }
     }
     func request() {
-        manager.requestWhenInUseAuthorization()
-        manager.requestLocation()
+        MainActor.assumeIsolated {
+            manager.requestWhenInUseAuthorization()
+            manager.requestLocation()
+        }
     }
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         coordinate = locations.last?.coordinate
