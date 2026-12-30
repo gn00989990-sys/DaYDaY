@@ -185,7 +185,7 @@ struct TownView: View {
             // 最底廣告橫額位(留位,未接真廣告)
             ZStack {
                 Color.black.opacity(0.25)
-                Text("廣告").font(.caption2).foregroundColor(.secondary)
+                Text("廣告").font(.caption2).foregroundColor(.white.opacity(0.85)) // v298 黑底配白字
             }
             .frame(height: 50)
         }

@@ -220,8 +220,11 @@ struct UiSetupView: View {
             // Live preview at the chosen scale / transparency.
             VStack(spacing: 6) {
                 Text("DaYDaY 班表月曆").bold()
-                Text("預覽文字 Preview 123").foregroundColor(.secondary)
+                Text("預覽文字 Preview 123")
+                    .foregroundColor(Color(hex: store.data.settings.softHex)
+                        .readableTextColor.opacity(0.75))
             }
+            .foregroundColor(Color(hex: store.data.settings.softHex).readableTextColor)
             .padding(16)
             .frame(maxWidth: .infinity)
             .background(Color(hex: store.data.settings.softHex)

@@ -218,7 +218,9 @@ struct CalendarView: View {
                          Color(hex: settings.softHex).opacity(0.88),
                          Color(hex: settings.softHex).opacity(0.62)],
                 startPoint: .top, endPoint: .bottom))
-            .foregroundColor(ink)
+            // v298 膠囊底係白+柔色漸變,字色跟膠囊底走,
+            // 唔跟頁面ink(深底頁ink係白字,白字落淺膠囊睇唔到)
+            .foregroundColor(Color(hex: settings.softHex).readableTextColor)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Color.white.opacity(0.65), lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 2.5, x: 0, y: 2)
@@ -261,28 +263,43 @@ struct CalendarView: View {
                     HomeSwitchBar289(showMemo: showMemo289)
                 }
                 legendRow
-                Group {
-                    switch mode {
-                    case .today: todayView
-                    case .week: weekView
-                    case .month: monthView
-                        // v1-285 月份換頁滑動效果:下月由右入、上月由左入,
-                        // 唔再成頁即刻轉。id跟月份先有入/出轉場。
-                        .id(month)
-                        .transition(.asymmetric(
-                            insertion: .move(edge: monthSlide285 >= 0 ? .trailing : .leading)
-                                .combined(with: .opacity),
-                            removal: .move(edge: monthSlide285 >= 0 ? .leading : .trailing)
-                                .combined(with: .opacity)))
-                    case .year: yearView
+                // v298 全頁一齊拉:頂欄(年月/工具/切換條/標籤條)固定,
+                // 下面月曆+廣告位+本月事務入同一個ScrollView,
+                // 手指喺月曆定本月事務上下拉都捲到成版。
+                // 年曆本身已有ScrollView,唔再包多層免巢狀捲動打架。
+                if mode == .year {
+                    yearView
+                        .clipped()
+                        .scaleEffect(pinchScale)
+                        .animation(.easeInOut(duration: 0.25), value: mode)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            Group {
+                                switch mode {
+                                case .today: todayView
+                                case .week: weekView
+                                case .month: monthView
+                                    // v1-285 月份換頁滑動效果:下月由右入、上月由左入,
+                                    // 唔再成頁即刻轉。id跟月份先有入/出轉場。
+                                    .id(month)
+                                    .transition(.asymmetric(
+                                        insertion: .move(edge: monthSlide285 >= 0 ? .trailing : .leading)
+                                            .combined(with: .opacity),
+                                        removal: .move(edge: monthSlide285 >= 0 ? .leading : .trailing)
+                                            .combined(with: .opacity)))
+                                case .year: EmptyView()
+                                }
+                            }
+                            .clipped()
+                            .scaleEffect(pinchScale)
+                            .animation(.easeInOut(duration: 0.32), value: month)
+                            .animation(.easeInOut(duration: 0.25), value: mode)
+                            if mode == .month { monthAffairs }
+                        }
+                        .padding(.bottom, 8)
                     }
                 }
-                .clipped()
-                .scaleEffect(pinchScale)
-                .animation(.easeInOut(duration: 0.32), value: month)
-                .animation(.easeInOut(duration: 0.25), value: mode)
-                if mode == .month { monthAffairs }
-                Spacer(minLength: 0)
             }
             .background {
                 // v1-285 背景圖層真兇:背景相以前淨放喺 TabView 後面,
@@ -334,7 +351,7 @@ struct CalendarView: View {
                     .zIndex(20)
                 }
             }
-            .gesture(pinchGesture)
+            .simultaneousGesture(pinchGesture) // v298 唔好阻住單指上下捲
             .task {
                 // v1-290 頂部天氣溫度(快取30分鐘,冇網就淨圖示)
                 if let t = await CurrentWeather290.fetchTempText() {
@@ -410,7 +427,9 @@ struct CalendarView: View {
                         }
                         legendRow
                         monthView
-                        if mode == .month { monthAffairs }
+                        if mode == .month {
+                            monthAffairs.frame(maxHeight: 230).clipped()
+                        }
                     }
                     .padding(.vertical, 8)
                 }
@@ -699,7 +718,7 @@ struct CalendarView: View {
                         .font(.system(size: fs(8.5), weight: .bold))
                         .strikethrough(bar.event.kind == .todo && bar.event.done)
                         .lineLimit(1)
-                        .foregroundColor(.white)
+                        .foregroundColor(spanColor293(bar.event).readableTextColor)
                         .padding(.horizontal, 4)
                         .frame(width: w, height: 13, alignment: .leading)
                         .background(LinearGradient(
@@ -737,7 +756,10 @@ struct CalendarView: View {
             }
             .padding(.horizontal, 4)
         }
-        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+        // v298 simultaneous+方向檢查:上下拉俾ScrollView捲頁,
+        // 橫向明顯大過直向先當左右掃換月,唔打架
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
             // v1-285 左右掃換月都行滑動轉場,同箭嘴一致
             if v.translation.width < -40 { step(1) }
             else if v.translation.width > 40 { step(-1) }
@@ -754,7 +776,8 @@ struct CalendarView: View {
             }
             .padding(.horizontal, 8)
         }
-        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
             if v.translation.width < -40 { year += 1 }
             else if v.translation.width > 40 { year -= 1 }
         })
@@ -809,7 +832,8 @@ struct CalendarView: View {
             weekRow293(days: weekDays, monthRef: nil)
                 .padding(.horizontal, 4)
         }
-        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
             if v.translation.width < -40 { anchorDay = anchorDay.adding(days: 7) }
             else if v.translation.width > 40 { anchorDay = anchorDay.adding(days: -7) }
         })
@@ -836,13 +860,13 @@ struct CalendarView: View {
             }
             Text("📋 \(store.t("events"))").font(.headline).foregroundColor(ink)
             let evs = store.events(on: anchorDay)
-            if evs.isEmpty { Text("未有事件").font(.caption).foregroundColor(.secondary) }
+            if evs.isEmpty { Text("未有事件").font(.caption).foregroundColor(ink.opacity(0.7)) }
             ForEach(evs) { e in
                 HStack {
                     Text((e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : "")) + e.iconDisplay + e.title)
                         .foregroundColor(ink)
                     Spacer()
-                    if !e.location.isEmpty { Text(e.location).font(.caption).foregroundColor(.secondary) }
+                    if !e.location.isEmpty { Text(e.location).font(.caption).foregroundColor(ink.opacity(0.7)) }
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { selectedDay = anchorDay }
@@ -852,7 +876,8 @@ struct CalendarView: View {
                 .opacity(anchorDay.key == Date().key ? 0 : 1)
         }
         .padding(.horizontal)
-        .gesture(DragGesture(minimumDistance: 40).onEnded { v in
+        .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
+            guard abs(v.translation.width) > abs(v.translation.height) else { return }
             if v.translation.width < -40 { anchorDay = anchorDay.adding(days: 1) }
             else if v.translation.width > 40 { anchorDay = anchorDay.adding(days: -1) }
         })
@@ -889,10 +914,10 @@ struct CalendarView: View {
                 .accessibilityLabel("分享")
             }
             if evs293.isEmpty && affairs.anniversaries.isEmpty {
-                Text("本月未有事務").font(.subheadline).foregroundColor(.secondary)
+                Text("本月未有事務").font(.subheadline).foregroundColor(ink.opacity(0.7))
             }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+            // v298 拆走內層ScrollView:卡片直接排,跟成版一齊捲
+            VStack(alignment: .leading, spacing: 8) {
                     ForEach(evs293) { e in
                         affairCard293(e)
                     }
@@ -928,12 +953,10 @@ struct CalendarView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { selectedDay = next }
                     }
-                }
-                .padding(.bottom, 4)
             }
+            .padding(.bottom, 4)
         }
         .padding(.horizontal)
-        .frame(maxHeight: 230)
     }
     private func weekdayName293(_ d: Date) -> String {
         let names = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
@@ -962,15 +985,17 @@ struct CalendarView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text(dateLine)
-                    .font(.system(size: fs(13))).foregroundColor(.white.opacity(0.92))
+                    .font(.system(size: fs(13)))
+                    .foregroundColor(cardColor.readableTextColor.opacity(0.92))
                     .lineLimit(2)
                 Text((e.kind == .important ? "★ " : "") + e.title
                      + (e.kind == .todo ? "（代辦）" : ""))
                     .font(.system(size: fs(16), weight: .semibold))
-                    .foregroundColor(.white).lineLimit(2)
+                    .foregroundColor(cardColor.readableTextColor).lineLimit(2)
                 if !e.location.isEmpty {
                     Text("📍 \(e.location)")
-                        .font(.system(size: fs(13))).foregroundColor(.white.opacity(0.9))
+                        .font(.system(size: fs(13)))
+                        .foregroundColor(cardColor.readableTextColor.opacity(0.9))
                         .lineLimit(1)
                 }
             }
@@ -983,7 +1008,7 @@ struct CalendarView: View {
                 } label: {
                     Image(systemName: "square")
                         .font(.system(size: fs(26), weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(cardColor.readableTextColor)
                         .frame(width: 40, height: 40)
                         .contentShape(Rectangle())
                 }
@@ -1190,7 +1215,7 @@ struct DayCell: View {
                 }
             }
             if settings.showLunar {
-                Text(store.lunarText(day)).font(.system(size: fs(8))).foregroundColor(.secondary)
+                Text(store.lunarText(day)).font(.system(size: fs(8))).foregroundColor(ink.opacity(0.75))
             }
             if let h = holiday {
                 holidayName289(h.0)
@@ -1754,7 +1779,9 @@ struct DiaryView: View {
                         .fill(Color(hex: store.data.settings.softHex))
                     if photos.isEmpty {
                         Text("未有相，撳下面「＋加相」")
-                            .font(.caption).foregroundColor(.secondary)
+                            .font(.caption)
+                            .foregroundColor(Color(hex: store.data.settings.softHex)
+                                .readableTextColor.opacity(0.75))
                     }
                     ForEach(photos) { photo in
                         DiaryPhotoItemView(photo: photo, canvasWidth295: geo295.size.width,

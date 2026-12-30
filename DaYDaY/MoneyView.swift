@@ -26,7 +26,10 @@ struct MoneyView: View {
                                 .frame(maxWidth: .infinity, minHeight: 48)
                                 .background(tab == i ? Color(hex: store.data.settings.themeHex)
                                                      : Color(.secondarySystemBackground).opacity(0.65))
-                                .foregroundColor(tab == i ? .white : .primary)
+                                // v298 主題色可以係淺色,揀中字色跟主題色底走
+                                .foregroundColor(tab == i
+                                    ? Color(hex: store.data.settings.themeHex).readableTextColor
+                                    : .primary)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
                     }.padding(.horizontal)
@@ -108,7 +111,9 @@ struct ExpenseTab: View {
                         Text(c).font(.caption).padding(6)
                             .frame(maxWidth: .infinity)
                             .background(category == c ? Color(hex: store.data.settings.themeHex) : Color(.secondarySystemBackground).opacity(0.65))
-                            .foregroundColor(category == c ? .white : .primary)
+                            .foregroundColor(category == c
+                                ? Color(hex: store.data.settings.themeHex).readableTextColor
+                                : .primary)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .onTapGesture { category = c }
                             .contextMenu {
@@ -352,7 +357,8 @@ struct ExpenseTab: View {
     }
     private func keyForeground(_ key: String) -> Color {
         switch key {
-        case "=", "✓": return .white
+        case "=": return Color(hex: store.data.settings.themeHex).readableTextColor
+        case "✓": return .white
         case "C": return .red
         case "÷", "×", "-", "+": return Color(hex: store.data.settings.themeHex)
         default: return .primary

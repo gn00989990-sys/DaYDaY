@@ -131,18 +131,26 @@ struct WeatherView: View {
                         let d = weatherDesc(w.current.weather_code)
                         HStack {
                             Text(d.0).font(.largeTitle)
+                            // v298 卡底係柔色,字色跟卡底走(深色模式primary係白字,
+                            // 落淺柔色卡會白底白字)
                             VStack(alignment: .leading) {
                                 Text("\(placeName) \(d.1)").bold()
                                 Text(String(format: "%.1f°C", w.current.temperature_2m)).font(.title2)
                                 if let h = w.current.relative_humidity_2m {
-                                    Text("濕度 \(h)%").font(.caption).foregroundColor(.secondary)
+                                    Text("濕度 \(h)%").font(.caption)
+                                        .foregroundColor(Color(hex: store.data.settings.softHex)
+                                            .readableTextColor.opacity(0.75))
                                 }
                                 if let hi = w.daily.temperature_2m_max.first,
                                    let lo = w.daily.temperature_2m_min.first {
                                     Text(String(format: "最高 %.0f° / 最低 %.0f°", hi, lo))
-                                        .font(.caption).foregroundColor(.secondary)
+                                        .font(.caption)
+                                        .foregroundColor(Color(hex: store.data.settings.softHex)
+                                            .readableTextColor.opacity(0.75))
                                 }
                             }
+                            .foregroundColor(Color(hex: store.data.settings.softHex)
+                                .readableTextColor)
                             Spacer()
                         }
                         .padding(10)

@@ -133,11 +133,11 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 V1-293").foregroundColor(.secondary)
+                                Text("現在使用版本 1.298").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
-                                .bold().foregroundColor(.blue)
+                                .bold().foregroundColor(store.pageInk295(for: .settings))
                         }
                         .padding(.top, 4)
                     }
@@ -303,7 +303,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.297").foregroundColor(.secondary)
+            Text("現在使用版本 1.298").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -437,7 +437,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.297").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.298").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -933,7 +933,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.293",
+            "app_version": "iOS 1.298",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -1578,10 +1578,13 @@ struct BackgroundHubView: View {
                             PageBackgroundSettingsView(page: page)
                         } label: {
                             Text("\(page.label) · \(statusLabel(page))").bold()
-                                .foregroundColor(Color(hex: "#1F2937"))
+                                // v298 字色跟自己底色:systemBackground深色模式係黑底,
+                                // 寫死深色字會黑底深字睇唔到,用primary自動配
+                                .foregroundColor(.primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 18).padding(.vertical, 16)
                                 .background(Color(.systemBackground).opacity(0.92))
+                                .overlay(Capsule().stroke(Color.gray.opacity(0.35)))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -1589,6 +1592,7 @@ struct BackgroundHubView: View {
                     HStack {
                         Spacer()
                         Button("返回設定") { dismiss() }
+                            .bold().foregroundColor(.primary)
                         Button("完成") { dismiss() }
                             .bold().foregroundColor(.white)
                             .padding(.horizontal, 28).padding(.vertical, 14)
@@ -1695,6 +1699,7 @@ struct PageBackgroundSettingsView: View {
                     HStack {
                         Spacer()
                         Button("返回背景") { dismiss() }
+                            .bold().foregroundColor(.primary)
                         Button("完成") { dismiss() }
                             .bold().foregroundColor(.white)
                             .padding(.horizontal, 28).padding(.vertical, 14)
@@ -1764,7 +1769,7 @@ struct PageBackgroundSettingsView: View {
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack {
-                Text(label).bold().foregroundColor(Color(hex: "#1F2937"))
+                Text(label).bold().foregroundColor(.primary) // v298 同上:system底配primary字
                 Spacer()
                 if selected { Text("（使用中）").foregroundColor(.secondary) }
             }
@@ -1847,7 +1852,8 @@ struct PageBackgroundSettingsView: View {
         } label: {
             Text(store.data.settings.testModeFree
                  ? "🔒 上載背景圖片" : "🔒 上載背景圖片").bold()
-                .foregroundColor(.secondary)
+                // v298 淺底(#E8EEF7)配深字,唔用secondary(深色模式近白,淨見鎖頭)
+                .foregroundColor(Color(hex: "#1F2937"))
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .background(Color(hex: "#E8EEF7")).clipShape(Capsule())
         }
