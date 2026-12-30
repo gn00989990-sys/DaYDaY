@@ -115,7 +115,12 @@ struct CalendarView: View {
                 if mode == .month { monthAffairs }
                 Spacer(minLength: 0)
             }
-            .background(Color(hex: settings.backgroundHex).opacity(max(0.2, min(settings.homeAlpha, 1))))
+            .background(Color(hex: settings.backgroundHex).opacity(
+                // v1-276 有背景相嗰陣底色跟相不透明度變透,唔再實色遮死張相
+                settings.backgroundImageName.isEmpty
+                    ? max(0.2, min(settings.homeAlpha, 1))
+                    : max(0.05, min(settings.homeAlpha, 1)
+                        * (1 - min(max(settings.backgroundImageAlpha, 0), 1)))))
             .navigationBarHidden(true)
             .gesture(pinchGesture)
             .onAppear {

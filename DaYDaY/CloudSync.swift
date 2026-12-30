@@ -36,6 +36,9 @@ enum CloudConfig {
     static let googleClientID = "580404959743-2llfi2kttt96l0amndei5s54m8frn049.apps.googleusercontent.com"
     static let dropboxAppKey = "cbsbo3h3ycap2dp"
     static let backupFileName = "dayday-backup.json"
+    /// v1-276 Android上載埋呢份(backup.json內容),iPhone拉呢份轉換;
+    /// 以前淨搵dayday-backup.json,Android雲端得zip,永遠搵唔到。
+    static let androidBackupFileName = "dayday-ios-backup.json"
     /// Reversed-client-ID scheme Google expects for iOS clients.
     static var googleRedirectScheme: String {
         "com.googleusercontent.apps." +
@@ -115,7 +118,15 @@ final class CloudSync {
 
     /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
     func uploadBackup(_ data: Data, to provider: CloudProvider) async throws {
-        let access = try await validAccessToken(provider)
+        guard !data.isEmpty else {
+            throw CloudSyncError.invalidResponse("empty backup, upload refused")
+        } // v1-277 空檔唔俾覆蓋雲端
+        let access: String
+        do { access = try await validAccessToken(provider) }
+        catch CloudSyncError.needsReconnect {
+            try await connect(provider)
+            access = try await validAccessToken(provider)
+        }
         switch provider {
         case .googleDrive: try await driveUpload(data, accessToken: access)
         case .dropbox: try await dropboxUpload(data, accessToken: access)
@@ -125,12 +136,41 @@ final class CloudSync {
     }
 
     /// Download backup JSON; feed the result to Store.importData(_:).
+    /// v1-276 兩份都試(Android檔+iOS檔),揀exportedAt較新嗰份;
+    /// 兩份都冇先報搵唔到。
     func downloadBackup(from provider: CloudProvider) async throws -> Data {
-        let access = try await validAccessToken(provider)
-        switch provider {
-        case .googleDrive: return try await driveDownload(accessToken: access)
-        case .dropbox: return try await dropboxDownload(accessToken: access)
+        // v1-277 登入過期唔好即刻彈返未登入:自動重新連接一次再下載
+        let access: String
+        do { access = try await validAccessToken(provider) }
+        catch CloudSyncError.needsReconnect {
+            try await connect(provider)
+            access = try await validAccessToken(provider)
         }
+        var found: [Data] = []
+        for name in [CloudConfig.androidBackupFileName, CloudConfig.backupFileName] {
+            do {
+                switch provider {
+                case .googleDrive:
+                    found.append(try await driveDownload(accessToken: access, name: name))
+                case .dropbox:
+                    found.append(try await dropboxDownload(accessToken: access, name: name))
+                }
+            } catch CloudSyncError.backupNotFound {
+                continue
+            } catch {
+                if found.isEmpty && name == CloudConfig.backupFileName { throw error }
+                continue // v1-277 第一份出錯試第二份,兩份都錯先報
+            }
+        }
+        guard !found.isEmpty else { throw CloudSyncError.backupNotFound(provider) }
+        func exportedAt(_ d: Data) -> Double {
+            guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+            else { return 0 }
+            if let n = (o["exportedAt"] as? NSNumber)?.doubleValue { return n }
+            if let n = (o["exportedAtMs"] as? NSNumber)?.doubleValue { return n }
+            return 0
+        }
+        return found.max { exportedAt($0) < exportedAt($1) } ?? found[0]
     }
 
     func lastUploadDate(_ provider: CloudProvider) -> Date? {
@@ -152,6 +192,10 @@ final class CloudSync {
                 .init(name: "redirect_uri", value: CloudConfig.googleRedirectURI),
                 .init(name: "response_type", value: "code"),
                 .init(name: "scope", value: "https://www.googleapis.com/auth/drive.appdata"),
+                // v1-277 冇offline+consent Google唔俾refresh token,
+                // access token 1小時過期後下載即彈未登入;補返先保持登入。
+                .init(name: "access_type", value: "offline"),
+                .init(name: "prompt", value: "consent"),
             ]
         case .dropbox:
             c = URLComponents(string: "https://www.dropbox.com/oauth2/authorize")!
@@ -288,11 +332,12 @@ final class CloudSync {
 
     // MARK: Google Drive (appDataFolder, REST v3)
 
-    private func driveFileID(accessToken: String) async throws -> String? {
+    private func driveFileID(accessToken: String,
+                             name: String = CloudConfig.backupFileName) async throws -> String? {
         var c = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
         c.queryItems = [
             .init(name: "spaces", value: "appDataFolder"),
-            .init(name: "q", value: "name='\(CloudConfig.backupFileName)'"),
+            .init(name: "q", value: "name='\(name)'"),
             .init(name: "fields", value: "files(id,name,modifiedTime)"),
         ]
         var req = URLRequest(url: c.url!)
@@ -334,8 +379,8 @@ final class CloudSync {
         }
     }
 
-    private func driveDownload(accessToken: String) async throws -> Data {
-        guard let fileID = try await driveFileID(accessToken: accessToken) else {
+    private func driveDownload(accessToken: String, name: String) async throws -> Data {
+        guard let fileID = try await driveFileID(accessToken: accessToken, name: name) else {
             throw CloudSyncError.backupNotFound(.googleDrive)
         }
         var c = URLComponents(
@@ -361,12 +406,12 @@ final class CloudSync {
         _ = try await jsonRequest(req)
     }
 
-    private func dropboxDownload(accessToken: String) async throws -> Data {
+    private func dropboxDownload(accessToken: String, name: String) async throws -> Data {
         var req = URLRequest(
             url: URL(string: "https://content.dropboxapi.com/2/files/download")!)
         req.httpMethod = "POST"
         req.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-        req.setValue(#"{"path":"/\#(CloudConfig.backupFileName)"}"#,
+        req.setValue(#"{"path":"/\#(name)"}"#, // v1-277 以前寫死backupFileName,Android檔永遠拉唔到
                      forHTTPHeaderField: "Dropbox-API-Arg")
         do {
             return try await dataRequest(req)

@@ -74,7 +74,7 @@ struct SettingsView: View {
                 }
                 Section("關於") {
                     Text("DaYDaY 班表月曆 iOS")
-                    Text("現在使用版本 1.274（對齊 Android v1-274）").foregroundColor(.secondary)
+                    Text("現在使用版本 1.277（對齊 Android v1-277）").foregroundColor(.secondary)
                     if store.data.settings.testModeFree {
                         Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
                     }
@@ -130,12 +130,14 @@ struct SettingsView: View {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
                 }
             }.disabled(cloudBusy)
-        }.id(cloudRefresh)
+        } // v1-277 刪.id(cloudRefresh):identity變會令List行重置彈返未登入位
     }
     private func cloudAction(_ work: @escaping () async throws -> String) {
         cloudBusy = true
         Task { @MainActor in
-            do { message = try await work() } catch { message = error.localizedDescription }
+            do { message = try await work() }
+            catch CloudSyncError.cancelled { message = "已取消連接，登入狀態保留。" }
+            catch { message = error.localizedDescription }
             cloudBusy = false; cloudRefresh += 1
         }
     }
@@ -146,7 +148,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.126").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.277").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -296,11 +298,17 @@ struct SettingsView: View {
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        let name = "dayday-background.jpg"
+                        // v1-276 轉JPEG縮細(HEIC原檔寫做.jpg有機會讀唔到),
+                        // 檔名加時間戳,換相即刻刷新唔俾舊圖cache住
+                        let jpeg = downscaledJPEG(data, maxSide: 1600)
+                        let name = "dayday-background-\(Int(Date().timeIntervalSince1970)).jpg"
                         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
                             .appendingPathComponent(name)
-                        try? data.write(to: url, options: .atomic)
+                        try? jpeg.write(to: url, options: .atomic)
                         store.data.settings.backgroundImageName = name
+                        if store.data.settings.backgroundImageAlpha < 0.5 {
+                            store.data.settings.backgroundImageAlpha = 0.65
+                        }
                         message = "背景相已套用"
                     }
                 }
@@ -318,7 +326,7 @@ struct SettingsView: View {
                     store.data.settings.backgroundImageName = ""
                 }
             }
-            Text("背景相鋪滿主頁後面，UI位置跟畫面闊度自動調整，同Android一樣。")
+            Text("背景相鋪滿主頁後面，拉軸調深淺即時見到。")
                 .font(.caption).foregroundColor(.secondary)
         }
     }

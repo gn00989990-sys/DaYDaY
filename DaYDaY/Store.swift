@@ -38,18 +38,202 @@ final class Store: ObservableObject {
         }
     }
     func exportData() -> Data? {
+        var copy = data
+        copy.exportedAtMs = Date().timeIntervalSince1970 * 1000 // v1-276 雙檔揀新
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? enc.encode(data)
+        return try? enc.encode(copy)
     }
     func importData(_ raw: Data) -> Bool {
+        // v1-276 Android檔(dayday-ios-backup.json,backup.json內容):
+        // {app:"DaYDaY",prefs:{key:{t,v}}} 轉換入iOS月曆資料。
+        // 以前iOS淨識讀自己格式,Android上載咩都拉唔到,係真兇。
+        if let converted = Self.convertAndroidBackup276(raw) {
+            data = converted
+            rescheduleAll()
+            return true
+        }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard let decoded = try? dec.decode(AppData.self, from: raw) else { return false }
         data = decoded
         rescheduleAll()
         return true
+    }
+
+    /// Android prefs備份 -> iOS AppData。轉:排班循環/起點/覆寫/自訂班次/
+    /// 班次色/事件/日記文字/記數/自訂種類/購物/固定開支/人工/紀念日/
+    /// 班次鬧鐘/假期/農曆/週起點。圖片檔喺zip入面,呢份json冇,唔扮有。
+    static func convertAndroidBackup276(_ raw: Data) -> AppData? {
+        guard let root = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any],
+              root["app"] as? String == "DaYDaY",
+              let prefs = root["prefs"] as? [String: Any] else { return nil }
+        func val(_ k: String) -> Any? { (prefs[k] as? [String: Any])?["v"] }
+        func str(_ k: String) -> String? { val(k) as? String }
+        func int(_ k: String) -> Int? { (val(k) as? NSNumber)?.intValue }
+        func bool(_ k: String) -> Bool? { val(k) as? Bool }
+        func arr(_ k: String) -> [[String: Any]] {
+            guard let s = str(k), let d = s.data(using: .utf8),
+                  let a = (try? JSONSerialization.jsonObject(with: d)) as? [[String: Any]]
+            else { return [] }
+            return a
+        }
+        func obj(_ k: String) -> [String: Any] {
+            guard let s = str(k), let d = s.data(using: .utf8),
+                  let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
+            else { return [:] }
+            return o
+        }
+        func hexColor(_ argb: Int) -> String {
+            String(format: "#%02X%02X%02X", (argb >> 16) & 0xff,
+                   (argb >> 8) & 0xff, argb & 0xff)
+        }
+        var out = AppData()
+        out.exportedAtMs = (root["exportedAt"] as? NSNumber)?.doubleValue ?? 0
+        var st = out.settings
+        st.languageChosen = true
+        if let cycle = str("cycle"), !cycle.isEmpty {
+            st.sequence = cycle.split(separator: ",").map {
+                $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            st.shiftEnabled = !st.sequence.isEmpty
+        }
+        if let sd = str("start_date"), let d = Date.fromKey(sd) { st.shiftStart = d }
+        st.overrides = obj("shift_overrides_v7").compactMapValues { $0 as? String }
+        st.customShifts = arr("custom_shifts_v7").compactMap { o in
+            guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+            var cs = CustomShift(); cs.name = name
+            cs.colorHex = hexColor((o["color"] as? NSNumber)?.intValue ?? 0xFF0E9594)
+            return cs
+        }
+        for (k, v) in obj("shift_colors_v10") {
+            if let n = (v as? NSNumber)?.intValue { st.shiftColors[k] = hexColor(n) }
+        }
+        if let m = int("holiday_mode") { st.holidayMode = m }
+        if let c = str("holiday_country_v1_46"), !c.isEmpty { st.holidayCountry = c }
+        if let l = bool("lunar_v18") { st.showLunar = l }
+        if let w = int("week_start") { // Android 1=一..7=日 -> iOS 1=日..7=六
+            st.weekStart = (w % 7) + 1
+        }
+        if let fs = int("font_scale_pct"), fs > 0 {
+            st.uiScale = min(max(Double(fs) / 100, 0.8), 2.0)
+        }
+        // 班次鬧鐘 shift_alarm258 {班:{on,hour,min,early}}
+        for (k, v) in obj("shift_alarm258") {
+            guard let o = v as? [String: Any],
+                  (o["on"] as? Bool) == true else { continue }
+            let h = (o["hour"] as? NSNumber)?.intValue ?? 7
+            let m = (o["min"] as? NSNumber)?.intValue ?? 0
+            let early = (o["early"] as? NSNumber)?.intValue ?? 0
+            st.shiftAlarms[k] = String(format: "%02d:%02d|%d", h, m, early)
+        }
+        out.settings = st
+        // 事件 events_v2
+        out.events = arr("events_v2").compactMap { o in
+            guard let ds = o["date"] as? String, let d = Date.fromKey(ds)
+            else { return nil }
+            var e = CalEvent()
+            e.title = o["title"] as? String ?? ""
+            let type = (o["type"] as? NSNumber)?.intValue
+                ?? ((o["important"] as? Bool) == true ? 1 : 0)
+            e.kind = (type & 1) != 0 ? .important : ((type & 2) != 0 ? .todo : .normal)
+            e.done = (o["done"] as? Bool) ?? false
+            e.start = d
+            e.end = (o["endDate"] as? String).flatMap { Date.fromKey($0) } ?? d
+            if let t = o["time"] as? String, !t.isEmpty {
+                let hm = t.split(separator: ":").compactMap { Int($0) }
+                if hm.count == 2 {
+                    e.hasTime = true
+                    e.time = Calendar.hk.date(bySettingHour: hm[0], minute: hm[1],
+                                              second: 0, of: d) ?? d
+                }
+            }
+            e.location = o["location"] as? String ?? ""
+            e.details = o["details"] as? String ?? ""
+            e.icon = o["icon"] as? String ?? ""
+            switch (o["repeat"] as? NSNumber)?.intValue ?? 0 {
+            case 1: e.repeatRule = .daily
+            case 2: e.repeatRule = .weekly
+            case 3: e.repeatRule = .monthly
+            case 4: e.repeatRule = .yearly
+            default: e.repeatRule = .none
+            }
+            e.repeatEnd = (o["repeatEnd"] as? String).flatMap { Date.fromKey($0) }
+            let rem = (o["reminder"] as? NSNumber)?.intValue ?? -1
+            e.reminderMinutes = rem >= 0 ? min(max(rem, 1), 10080) : nil
+            return e
+        }
+        // 日記文字 diary_v9_yyyy-MM-dd
+        for k in prefs.keys where k.hasPrefix("diary_v9_") {
+            if let t = str(k), !t.isEmpty {
+                out.diary[String(k.dropFirst("diary_v9_".count))] = t
+            }
+        }
+        // 記數 expenses_v12
+        out.expenses = arr("expenses_v12").compactMap { o in
+            guard let ds = o["date"] as? String, let d = Date.fromKey(ds)
+            else { return nil }
+            var e = Expense(); e.date = d
+            e.amountCents = (o["cents"] as? NSNumber)?.intValue ?? 0
+            e.isIncome = (o["income"] as? Bool) ?? false
+            e.category = o["cat"] as? String ?? "其他"
+            e.catEmoji = o["catEmoji"] as? String ?? ""
+            e.note = o["note"] as? String ?? ""
+            return e.amountCents > 0 ? e : nil
+        }
+        out.customCategories = arr("custom_expense_cats_v1_49").compactMap { o in
+            guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+            var c = CustomCategory(); c.name = name
+            c.emoji = o["emoji"] as? String ?? "📌"
+            c.scope = (o["scope"] as? NSNumber)?.intValue ?? 0
+            return c
+        }
+        out.shopping = arr("shopping_v19").compactMap { o in
+            guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+            var it = ShoppingItem(); it.name = name
+            it.qty = max(1, (o["qty"] as? NSNumber)?.intValue ?? 1)
+            it.priceCents = max(0, (o["price"] as? NSNumber)?.intValue ?? 0)
+            it.bought = (o["bought"] as? Bool) ?? false
+            it.recorded = (o["recorded"] as? Bool) ?? false
+            return it
+        }
+        out.fixed = arr("fixed_expenses_v29").compactMap { o in
+            guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+            var f = FixedItem(); f.name = name
+            f.amountCents = max(0, (o["cents"] as? NSNumber)?.intValue ?? 0)
+            return f
+        }
+        var pay = PaySettings()
+        pay.monthlySalaryCents = int("monthly_salary_cents_v29") ?? 0
+        for (k, v) in obj("pay_rates_v18") {
+            guard let n = (v as? NSNumber)?.intValue else { continue }
+            if k == "_ot" { pay.otRateCents = n } else { pay.shiftPayCents[k] = n }
+        }
+        pay.budgetCapCents = int("budget_cents_v18") ?? 0
+        pay.customRows = arr("pay_custom_rows_v1_30").compactMap { o in
+            guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+            var r = PayRow(); r.name = name
+            let cents = (o["cents"] as? NSNumber)?.intValue ?? 0
+            r.amountCents = abs(cents); r.isDeduction = cents < 0
+            return r
+        }
+        out.pay = pay
+        // 紀念日 anniversaries_v1_64 (repeat 3=每月 4=每年)
+        out.anniversaries = arr("anniversaries_v1_64").compactMap { o in
+            guard let ds = o["date"] as? String, let d = Date.fromKey(ds)
+            else { return nil }
+            var a = Anniversary()
+            a.name = o["name"] as? String ?? ""
+            a.date = d
+            let icon = o["icon"] as? String ?? ""
+            a.icon = icon.isEmpty || icon == "birthday" ? "🎂" : icon
+            a.repeatMonthly = ((o["repeat"] as? NSNumber)?.intValue ?? 4) == 3
+            a.showCountdown = (o["showCountdown"] as? Bool) ?? true
+            let rem = (o["reminderMinutes"] as? NSNumber)?.intValue ?? -1
+            a.reminderMinutes = rem >= 0 ? min(max(rem, 1), 10080) : nil
+            return a
+        }
+        return out
     }
 
     // MARK: Shifts

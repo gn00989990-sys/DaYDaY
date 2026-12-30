@@ -386,6 +386,7 @@ struct AppData: Codable {
     var settings: AppSettings = AppSettings()
     var anniversaries: [Anniversary] = []              // v1-126 sync
     var diaryPhotos: [String: [DiaryPhoto]] = [:]      // v1-126 sync: dateKey -> photos
+    var exportedAtMs: Double = 0                        // v1-276 雲端雙檔揀新用
 }
 
 // MARK: - HK holidays 2026-2027 (name, isStatutory)
@@ -431,7 +432,7 @@ let eventIcons = ["", "💼", "🤝", "🎂", "💕", "✈️", "🏃", "🏥", 
 extension AppData {
     private enum CodingKeys: String, CodingKey {
         case events, diary, expenses, customCategories, shopping, fixed, pay, settings,
-             anniversaries, diaryPhotos
+             anniversaries, diaryPhotos, exportedAtMs
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -446,6 +447,7 @@ extension AppData {
         settings = try c.decodeIfPresent(AppSettings.self, forKey: .settings) ?? d.settings
         anniversaries = try c.decodeIfPresent([Anniversary].self, forKey: .anniversaries) ?? []
         diaryPhotos = try c.decodeIfPresent([String: [DiaryPhoto]].self, forKey: .diaryPhotos) ?? [:]
+        exportedAtMs = try c.decodeIfPresent(Double.self, forKey: .exportedAtMs) ?? 0
     }
 }
 

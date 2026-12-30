@@ -29,37 +29,40 @@ struct ContentView: View {
     @State private var authenticating = false
 
     var body: some View {
-        // v1-272 iOS UI同apk一樣自動調整位置:跟畫面闊度縮放置中,
-        // 安全區內排版,大屏唔拉長,細屏唔爆邊
-        GeometryReader { geo272 in
-            let w272 = geo272.size.width
-            let scale272 = min(max(w272 / 390.0, 0.85), 1.15)
-            ZStack {
+        // v1-276 修走位/撐出框:刪成版scaleEffect放大(v272跟闊度縮放
+        // 大屏>1倍成個UI撐出電話框,資料走晒位)。UI唔再縮放,
+        // 闊度填滿安全區,大屏最多560置中。背景相用GeometryReader
+        // 鎖死畫面大細+clipped,唔俾原圖尺寸撐大版面。
+        ZStack {
+            Color(hex: store.data.settings.backgroundHex)
+                .opacity(store.data.settings.homeAlpha)
+                .ignoresSafeArea()
             if let url = store.backgroundImageURL,
                let img = UIImage(contentsOfFile: url.path) {
-                Image(uiImage: img).resizable().scaledToFill()
-                    .opacity(store.data.settings.backgroundImageAlpha)
-                    .ignoresSafeArea()
+                GeometryReader { geo in
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .opacity(store.data.settings.backgroundImageAlpha)
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
-            if !store.data.settings.languageChosen {
-                LanguageSelectionView()
-            } else if needsUiSetup && !uiSetupDone {
-                UiSetupView()
-            } else {
-                mainTabs
+            Group {
+                if !store.data.settings.languageChosen {
+                    LanguageSelectionView()
+                } else if needsUiSetup && !uiSetupDone {
+                    UiSetupView()
+                } else {
+                    mainTabs
+                }
             }
+            .frame(maxWidth: 560)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             if locked && store.data.settings.appLockEnabled {
                 lockScreen
             }
-            }
-            .frame(width: min(w272, 560), height: geo272.size.height)
-            .scaleEffect(scale272, anchor: .top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color(hex: store.data.settings.backgroundHex)
-                .opacity(store.data.settings.homeAlpha))
         }
-        .background(Color(hex: store.data.settings.backgroundHex)
-            .opacity(store.data.settings.homeAlpha))
         .foregroundColor(store.data.settings.fluorescentEnabled
             ? Color(hex: store.data.settings.fluorescentHex) : nil)
         .onAppear {
