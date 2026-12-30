@@ -220,6 +220,23 @@ struct TownView: View {
         var chaseId308 = -1
         var chaseTime308 = 0.0
         var blacklist308 = Set<Int>()
+        var grade309 = 4 // S0 A1 B2 C3 D4,舊勇者D
+        var swiftLeft309 = 0.0
+        var swiftCd309 = 0.0
+        var inspireFlat309 = 0
+        var inspireLeft309 = 0.0
+        var beastPct309 = 0
+        var beastLeft309 = 0.0
+        var monkAtkPct309 = 0
+        var monkAtkLeft309 = 0.0
+        var monkStacks309 = 0
+        var monkStacksLeft309 = 0.0
+        var bondAtk309 = 0
+        var bondDef309 = 0
+        var bondHp309 = 0.0
+        var bondLeft309 = 0.0
+        var comboLeft309 = 0
+        var comboPct309 = 0
         var gold307 = 40
         var weaponIdx307 = -1
         var armorIdx307 = -1
@@ -227,9 +244,33 @@ struct TownView: View {
         var armorBonus307 = 0
         var maxEnergy304: Int { 100 + (lv / 10) * 20 }
         var expNeed304: Int { lv * 50 }
+        var effMaxHp309: Double {
+            var m = maxHp
+            if job305 == 6 && skillLvs305[1] > 0 {
+                m = m * Double(100 + 20 * skillLvs305[1]) / 100
+            }
+            if bondLeft309 > 0 { m += bondHp309 }
+            return m
+        }
         var effAtk305: Int {
-            var a = buffLeft305 > 0 ? atk * (100 + buffPct305) / 100 : atk
+            var a = atk
+            if job305 == 6 && skillLvs305[1] > 0 {
+                a = a * (100 + 20 * skillLvs305[1]) / 100
+            }
+            if buffLeft305 > 0 { a = a * (100 + buffPct305) / 100 }
+            if beastLeft309 > 0 { a = a * (100 + beastPct309) / 100 }
+            if monkAtkLeft309 > 0 {
+                a = a * (100 + monkAtkPct309) / 100
+            }
+            if job305 == 10 && skillLvs305[2] > 0 {
+                a = a * (120 + 10 * skillLvs305[2]) / 100
+            }
             if blessingLeft306 > 0 { a += blessingFlat306 }
+            if inspireLeft309 > 0 { a += inspireFlat309 }
+            if bondLeft309 > 0 { a += bondAtk309 }
+            if monkStacksLeft309 > 0 {
+                a = a * (100 + monkStacks309 * 10) / 100
+            }
             return a
         }
         var effDef306: Int {
@@ -237,7 +278,14 @@ struct TownView: View {
             if job305 == 1 && skillLvs305[2] > 0 { // 舉盾被動
                 d = d * (100 + 20 + 10 * skillLvs305[2]) / 100
             }
+            if job305 == 6 && skillLvs305[1] > 0 {
+                d = d * (100 + 20 * skillLvs305[1]) / 100
+            }
+            if job305 == 9 && skillLvs305[1] > 0 {
+                d = d * (110 + 10 * skillLvs305[1]) / 100
+            }
             if blessingLeft306 > 0 { d += blessingFlat306 }
+            if bondLeft309 > 0 { d += bondDef309 }
             return d
         }
         var skillPointsTotal305: Int { lv >= 99 ? 20 : (lv / 10) * 2 }
@@ -268,6 +316,42 @@ struct TownView: View {
         var invader308 = false
         var aggroHero308 = -1
         var atkCd308 = 0.0
+        var bossKind309 = -1 // 0野獸呀努 1狂獸毛毛
+        var bossAtk309 = 0
+        var bossMul309 = 1
+        var bossReady309 = false
+        var bossLeaving309 = false
+        var bossLeft309 = 0.0
+        var bossWalked309 = 0.0
+        var bossAtkCount309 = 0
+        var spawnX309 = 0.0
+        var spawnY309 = 0.0
+        var poisonStacks309 = 0
+        var poisonDps309 = 0
+        var poisonLeft309 = 0.0
+        var poisonTick309 = 0.0
+        var poisonSrc309 = -1
+        var soulDps309 = 0
+        var soulLeft309 = 0.0
+        var soulTick309 = 0.0
+        var soulSrc309 = -1
+        var cursePct309 = 0
+        var curseLeft309 = 0.0
+        var markLeft309 = 0.0
+        var rootLeft309 = 0.0
+    }
+    private struct Minion309: Identifiable {
+        let id: Int
+        var owner309: Int
+        var kind309: Int // 0骷髏 1亡靈騎士
+        var x: Double; var y: Double
+        var hp: Double; var maxHp: Double
+        var atk309: Int; var def309: Int
+        var left309: Double
+        var atkCd309 = 0.0
+        var inspireFlat309 = 0
+        var inspireLeft309 = 0.0
+        var undyingReduce309 = 0
     }
     private struct Float305: Identifiable {
         let id: Int
@@ -289,6 +373,7 @@ struct TownView: View {
         var weaponBonus307: Int? = nil
         var armorBonus307: Int? = nil
         var zone308: Int? = nil
+        var grade309: Int? = nil
     }
     private struct TownSave304: Codable {
         var heroes: [HeroSave304]
@@ -297,6 +382,13 @@ struct TownView: View {
         var buildLv307: [Int]? = nil // [武器店,防具店]
         var weaponStock307: [Int]? = nil
         var armorStock307: [Int]? = nil
+        var guestLv309: Int? = nil
+        var gems309: Int? = nil
+        var tickets309: Int? = nil
+        var pity309: Int? = nil
+        var cert309: Int? = nil
+        var chestHp309: Int? = nil
+        var bossDiff309: Int? = nil
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
@@ -315,10 +407,15 @@ struct TownView: View {
         (0.06, 0.06, 0.42, 0.38), (0.58, 0.06, 0.94, 0.38),
         (0.06, 0.58, 0.42, 0.94), (0.58, 0.58, 0.94, 0.94)]
     // v305 職業跟勇者圖:0劍士1騎士2弓手3法師4牧師
-    private static let jobNames305 = ["劍士", "騎士", "弓手", "法師", "牧師"]
+    private static let jobNames305 = ["劍士", "騎士", "弓手", "法師",
+        "牧師", "盜賊", "近衛騎士", "死靈法師", "吟遊詩人", "武僧",
+        "炮手", "德魯伊"] // Android JOBS原文
     private static let jobBase305 = [(14, 120, 5), (11, 135, 10),
-                                     (10, 70, 4), (12, 40, 2),
-                                     (10, 115, 2)] // [攻,血,防] Android原文
+        (10, 70, 4), (12, 40, 2), (10, 115, 2), (12, 75, 5),
+        (11, 135, 10), (11, 70, 2), (11, 70, 2), (11, 70, 2),
+        (11, 70, 2), (11, 70, 2)] // HERO_BASE_V211原文
+    private static let gradeNames309 = ["S", "A", "B", "C", "D"]
+    private static let gradeMul309 = [3.5, 2.3, 1.6, 1.25, 1.0]
     // v307 裝備目錄跟Android頭8件(野獸/狂獸製造裝未做)
     private static let weaponNames307 = ["木劍", "青銅劍", "精鋼劍",
         "烈焰劍", "寒冰劍", "雷霆劍", "秘銀劍", "龍骨劍"]
@@ -336,6 +433,13 @@ struct TownView: View {
         2: ["連射", "弱點射擊", "疾風步", "🌟 千箭齊發"],
         3: ["火球術", "冰箭術", "魔力涌動", "🌟 隕石天降"],
         4: ["治療術", "祝福", "聖光爆發", "🌟 神聖復活術"],
+        5: ["陰暗暴擊", "塗毒", "疾影", "🌟 暗影絕殺"],
+        6: ["橫斬", "守護", "怒劈", "🌟 騎士的羈絆"],
+        7: ["召喚骷髏", "靈魂吸取", "死亡詛咒", "🌟 召喚亡靈騎士"],
+        8: ["激勵之歌", "治癒旋律", "震攝音波", "🌟 天籟之音"],
+        9: ["連環拳", "金鐘罩", "養精蓄銳", "🌟 阿修羅鳳凰拳"],
+        10: ["炮擊", "散射", "裝填加速", "🌟 終極炮擊"],
+        11: ["藤蔓纏繞", "自然治療", "野獸之力", "🌟 自然之怒"],
     ]
     private static let skillDescs305: [Int: [String]] = [
         0: ["150%攻擊力\n（每級遞增15%）\n出血10秒，每秒30%攻擊力\n固定CD6秒",
@@ -358,6 +462,34 @@ struct TownView: View {
             "Buff技能\n半徑15範圍內所有勇者\n增加攻擊力35%的攻擊力與防禦\n（每級遞增5%）\n維持120秒（每級遞增5秒）\nCD140秒",
             "120%攻擊力\n（每級遞增20%）\n降低目標攻擊力30%\n（每級遞增1%）\n維持10秒\n固定CD4秒",
             "範圍\n半徑30範圍內所有友方及敵方\n（每級遞增半徑5）\n友方回復自身200%攻擊力的血量及10精力\n（每級遞增20%）\n敵方150%攻擊力（每級遞增20%）\nCD20秒（每級遞減2秒）"],
+        5: ["被動技能\n暴擊率+5%\n（每級遞增5%）",
+            "中毒每秒30%攻擊力\n（每級遞增中毒層數）\n維持5秒（每級遞增1秒）\n固定CD4秒",
+            "Buff技能\n移速+30%（每級遞增5%）\n普攻40%機率附加影攻擊（每級遞增10%機率）\n影攻擊100%攻擊力（每級遞增10%）\n維持30秒（每級遞增10秒）\nCD110秒（每級遞減10秒）",
+            "130%攻擊力，必定暴擊，\nCD16秒（每級遞減2秒）\n（每暴擊率1％換算暴擊傷害5％\n暴擊率100％後每多1％換算暴擊傷害10％）"],
+        6: ["每級x40%攻擊力\n固定CD3秒",
+            "被動技能\n每級x20%血量攻擊防禦",
+            "90%攻擊力（每級遞增20%）\n暴擊率25%（每級遞增5%）\n固定CD5秒",
+            "半徑60內有騎士勇者在場才能使用\n雙方互相加入對方的血量，攻擊，防禦入自身\n維持180秒\nCD 250秒\n（每級遞減5秒）"],
+        7: ["2隻骷髏能力值為自身的100%\n（只有生命、攻擊力、防禦力）\n（每級遞增15%）\n維持120秒或生命耗盡\nCD140秒\n（優先為施展者承受100％傷害）",
+            "每秒45%攻擊力\n（每級遞增15%）\n維持4秒，其間傷害值轉化80%為自身生命值\n固定CD6秒",
+            "降低目標30%防禦力\n（每級遞增5%）\n維持10秒\nCD25秒（每級遞減2秒）",
+            "亡靈騎士能力值為自身的200%\n（只有生命、攻擊力、防禦力）（固定減傷20％）\n（每級遞增30%）\n維持160秒或生命耗盡\nCD180秒\n（次優先為施展者承受100％傷害）\n基礎攻速1.5倍"],
+        8: ["半徑50範圍內所有勇者及召喚物\n增加自身40%攻擊力的攻擊力增加\n（每級遞增5%）\n維持180秒\nCD200秒（每級遞增5秒）",
+            "半徑50範圍內所有勇者及召喚物\n回復自身40%攻擊力的血量\n（每級遞增5%）\nCD16秒（每級遞減1秒）",
+            "90%攻擊力\n（每級遞增10%）\n固定CD5秒",
+            "半徑50範圍內所有野怪及BOSS\n150%攻擊力\n（每級遞增15%）\nCD9秒（每級遞減1秒）"],
+        9: ["40%攻擊力 x 3次\n（每級遞增10%）\n（目標死亡自動轉換目標繼續發動）\nCD8秒（每級遞減1秒）",
+            "被動技能\n增加自身20%防禦力\n（每級遞增10%）\n被Boss類型擊中\n+10％增傷\n維持30秒最多疊加3層",
+            "增加50％攻擊力\n（每級遞增10%）\n維持150秒\n增加50精力\n（每級遞增10）\nCD50秒\n（每級遞增5秒）",
+            "（只能對Boss使用）\n300%攻擊力\n（每級遞增20%）\n目標最大生命1％\n（每級遞增1％）\n消耗140精力（不足夠無法使用）\n（每級遞增10）\n消耗70％現有血量\n（每級遞增5％）\n固定CD30秒"],
+        10: ["70%攻擊力\n（每級遞增10%）\nCD7秒\n（每級遞減1秒）",
+            "以自身對目標扇形90度範圍\n120%攻擊力\n（每級遞增20%）\n固定CD3秒",
+            "被動技能\n增加自身30%攻擊力及攻擊速度\n（每級遞增10%）",
+            "半徑50範圍內所有野怪及BOSS\n180%攻擊力\n（每級遞增20%）\nCD9秒\n（每級遞減1秒）"],
+        11: ["110%攻擊力（每級遞增10%）\n禁止目標攻擊2秒（Boss食一半，1秒）\n目標可移動，唔打\n固定CD7秒",
+            "自然治療（自身）\n200%攻擊力回復生命值（每級遞增20%）\nCD9秒（每級遞減1秒）",
+            "野獸之力（自身）\n增加50%攻擊力（每級遞增15%）\n維持60秒\nCD80秒（每級遞減5秒）",
+            "140%攻擊力（每級遞增25%）\n標記目標10秒受擊傷害+10%\n固定CD12秒"],
     ]
     private let innX304 = 0.50
     private let innY304 = 0.42
@@ -395,6 +527,20 @@ struct TownView: View {
     @State private var nextMonId286 = 0
     @State private var wildTarget308 = [0, 0, 0, 0]
     @State private var invasionClock308 = 0.0
+    @State private var minions309: [Minion309] = []
+    @State private var nextMinionId309 = 0
+    @State private var guestLv309 = 0
+    @State private var gems309 = 50 // Android新用戶50鑽
+    @State private var tickets309 = 20 // Android新用戶20劵
+    @State private var pity309 = 0
+    @State private var cert309 = 0
+    @State private var chestHp309 = -1
+    @State private var chestRegen309 = 0.0
+    @State private var bossDiff309 = 0
+    @State private var showRecruit309 = false
+    @State private var showBoss309 = false
+    @State private var recruitMsg309 = ""
+    @State private var bossMsg309 = ""
     @State private var tickCount289 = 0
     @State private var timer289: Timer? = nil
 
@@ -430,10 +576,16 @@ struct TownView: View {
                         ForEach(mons) { m in
                             VStack(spacing: 1) {
                                 hpBar286(frac: m.hp / m.maxHp, color: .red)
+                                if m.bossKind309 >= 0 {
+                                    Text("\(bossName309(m.bossKind309)) \(m.bossLeaving309 ? "離開緊" : m.bossReady309 ? "\(Int(m.bossLeft309) / 60):\(String(format: "%02d", Int(m.bossLeft309) % 60))" : "入場中")")
+                                        .font(.system(size: 10).bold())
+                                        .foregroundColor(.yellow)
+                                        .shadow(color: .black, radius: 2)
+                                }
                                 Image(monImage308(m))
                                     .resizable().scaledToFit()
-                                    .frame(width: w * (m.invader308 ? 0.15 : 0.13),
-                                           height: w * (m.invader308 ? 0.15 : 0.13))
+                                    .frame(width: w * (m.bossKind309 >= 0 ? 0.24 : m.invader308 ? 0.15 : 0.13),
+                                           height: w * (m.bossKind309 >= 0 ? 0.24 : m.invader308 ? 0.15 : 0.13))
                                     .overlay(Circle()
                                         .stroke(Color.red.opacity(
                                             m.invader308 ? 0.9 : 0),
@@ -441,13 +593,37 @@ struct TownView: View {
                             }
                             .position(x: CGFloat(m.x) * w, y: CGFloat(m.y) * h)
                         }
+                        VStack(spacing: 1) {
+                            Text("🧰 寶箱 \(chestHpNow309())/\(chestMax309())")
+                                .font(.system(size: 9).bold())
+                                .foregroundColor(.white)
+                                .shadow(color: .black, radius: 2)
+                            hpBar286(frac: Double(chestHpNow309())
+                                / Double(max(1, chestMax309())),
+                                color: .yellow)
+                            Text("🧰").font(.system(size: 22))
+                        }
+                        .position(x: CGFloat(0.50) * w,
+                                  y: CGFloat(0.50) * h)
+                        ForEach(minions309) { m in
+                            VStack(spacing: 1) {
+                                hpBar286(frac: m.hp / m.maxHp,
+                                         color: .purple)
+                                Image("town_minion\(m.kind309)_309")
+                                    .resizable().scaledToFit()
+                                    .frame(width: w * 0.10,
+                                           height: w * 0.10)
+                            }
+                            .position(x: CGFloat(m.x) * w,
+                                      y: CGFloat(m.y) * h)
+                        }
                         ForEach(heroes) { hero in
                             VStack(spacing: 1) {
                                 hpBar286(frac: hero.hp / hero.maxHp, color: .green)
                                 Text("Lv\(hero.lv)").font(.system(size: 9).bold())
                                     .foregroundColor(.white)
                                     .shadow(color: .black, radius: 2)
-                                Image("town_hero\(hero.id)_286")
+                                Image(heroImage309(hero.job305))
                                     .resizable().scaledToFit()
                                     .frame(width: w * 0.14, height: w * 0.14)
                                     .scaleEffect(x: hero.facingLeft ? -1 : 1, y: 1)
@@ -488,6 +664,18 @@ struct TownView: View {
                                         .background(Color.black.opacity(0.35))
                                         .foregroundColor(.white).clipShape(Capsule())
                                 }
+                                Button { showRecruit309.toggle() } label: {
+                                    Text("🎲 招募").font(.caption.bold())
+                                        .padding(.horizontal, 8).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
+                                Button { showBoss309.toggle() } label: {
+                                    Text("🐾 首領").font(.caption.bold())
+                                        .padding(.horizontal, 8).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
                                 Spacer()
                                 Text("🪙 \(coins304)　擊殺 \(kills286)　\(invasionText308())")
                                     .font(.caption.bold())
@@ -510,6 +698,12 @@ struct TownView: View {
                         }
                         if showShop307 {
                             shopPanel307
+                        }
+                        if showRecruit309 {
+                            recruitPanel309
+                        }
+                        if showBoss309 {
+                            bossPanel309
                         }
                         if let sel = selectedHero304,
                            let hero = heroes.first(where: { $0.id == sel }) {
@@ -539,6 +733,268 @@ struct TownView: View {
         }
     }
 
+    // v309 新職業/Boss地基
+    private func heroImage309(_ job: Int) -> String {
+        job < 5 ? "town_hero\(job)_286" : "town_job\(job)_309"
+    }
+    private func bossName309(_ kind: Int) -> String {
+        kind == 1 ? "狂獸毛毛" : "野獸呀努"
+    }
+    private func heroCap309() -> Int {
+        min(40, 5 + min(175, guestLv309) / 5) // Android npcCap
+    }
+    private func chestMax309() -> Int { max(1, shopLv307) * 1000 }
+    private func chestHpNow309() -> Int {
+        chestHp309 < 0 ? chestMax309()
+            : min(chestHp309, chestMax309())
+    }
+    private func activeBoss309() -> Mon286? {
+        mons.first { $0.bossKind309 >= 0 }
+    }
+    private func guestCost309() -> Int {
+        // Android buildCost客房:重建200,升級250x級+100
+        guestLv309 >= 175 ? -1
+            : guestLv309 == 0 ? 200 : 250 * guestLv309 + 100
+    }
+    private func upgradeGuest309() {
+        let cost = guestCost309()
+        guard cost >= 0 else {
+            recruitMsg309 = "客房已滿級（175級），勇者上限40人，唔收錢"
+            return
+        }
+        guard guestLv309 + 1 <= shopLv307 else {
+            recruitMsg309 = "客房唔可以超越商店等級，先升商店（商店Lv\(shopLv307)）"
+            return
+        }
+        guard coins304 >= cost else {
+            recruitMsg309 = "村長唔夠錢升客房：要\(cost)DaY幣，差\(cost - coins304)，冇扣錢"
+            return
+        }
+        coins304 -= cost
+        guestLv309 += 1
+        recruitMsg309 = "🏠 客房升到 Lv\(guestLv309)/175，勇者上限\(heroCap309())人（-\(cost)DaY幣）"
+        lastLog304 = recruitMsg309
+        save304()
+    }
+    private func recruit309(useTicket: Bool) {
+        guard heroes.count < heroCap309() else {
+            recruitMsg309 = "城鎮住滿喇（\(heroes.count)/\(heroCap309())），請先升級客房（每5級上限+1）"
+            return
+        }
+        if useTicket {
+            guard tickets309 > 0 else {
+                recruitMsg309 = "冇勇者劵喇"
+                return
+            }
+            tickets309 -= 1
+        } else {
+            guard gems309 >= 200 else {
+                recruitMsg309 = "唔夠鑽：要200鑽，而家\(gems309)鑽，差\(200 - gems309)，冇扣"
+                return
+            }
+            gems309 -= 200
+        }
+        // Android保底:第15抽必A~S,第30抽必S;機率S2 A8 B20 C35 D35
+        let nth = pity309 + 1
+        let roll = Int.random(in: 0..<100)
+        let grade = nth >= 30 ? 0
+            : nth == 15 ? (roll < 2 ? 0 : 1)
+            : roll < 2 ? 0 : roll < 10 ? 1 : roll < 30 ? 2
+            : roll < 65 ? 3 : 4
+        pity309 = grade == 0 ? 0 : nth
+        let job = Int.random(in: 0..<12)
+        let base = Self.jobBase305[job]
+        let mul = Self.gradeMul309[grade]
+        let newId = (heroes.map { $0.id }.max() ?? -1) + 1
+        let zone = heroes.count % 4
+        let r = Self.zoneRect308[zone]
+        var hero = Hero304(
+            id: newId,
+            x: (r.0 + r.2) / 2, y: (r.1 + r.3) / 2,
+            hp: Double(Int((Double(base.1) * mul).rounded())),
+            maxHp: Double(Int((Double(base.1) * mul).rounded())),
+            atk: Int((Double(base.0) * mul).rounded()),
+            def: Int((Double(base.2) * mul).rounded()),
+            lv: 1, exp: 0, energy: 100, potions: 5)
+        hero.job305 = job
+        hero.grade309 = grade
+        hero.zone308 = zone
+        hero.gold307 = 40 + Int.random(in: 0...60)
+        heroes.append(hero)
+        recruitMsg309 = "🎉 抽到 \(Self.gradeNames309[grade])級 \(Self.jobNames305[job])「勇者\(newId + 1)」加入村莊！（保底計數\(pity309)）"
+        lastLog304 = recruitMsg309
+        save304()
+    }
+    private func upgradeGuest5_309() {
+        let n = min(5, max(0, 175 - guestLv309))
+        guard n > 0 else {
+            recruitMsg309 = "客房已滿級（175級），唔收錢"
+            return
+        }
+        guard guestLv309 + n <= shopLv307 else {
+            recruitMsg309 = "客房唔可以超越商店等級，先升商店（商店Lv\(shopLv307)）"
+            return
+        }
+        var cost = 0
+        for k in 0..<n {
+            let lv = guestLv309 + k
+            cost += lv == 0 ? 200 : 250 * lv + 100
+        }
+        guard coins304 >= cost else {
+            recruitMsg309 = "村長唔夠錢升\(n)級客房（要\(cost)DaY幣，差\(cost - coins304)），冇扣錢"
+            return
+        }
+        coins304 -= cost
+        guestLv309 += n
+        recruitMsg309 = "🏠 客房升\(n)級做 Lv\(guestLv309)/175，勇者上限\(heroCap309())人（-\(cost)DaY幣）"
+        lastLog304 = recruitMsg309
+        save304()
+    }
+    private var recruitPanel309: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🎲 招募勇者").font(.headline)
+                Spacer()
+                Button("✕") { showRecruit309 = false }
+            }
+            Text("勇者 \(heroes.count)/\(heroCap309())人　💎\(gems309)　🎟️勇者劵x\(tickets309)")
+            Text("客房 Lv\(guestLv309)/175，每5級勇者上限+1，上限40人；客房唔可以超越商店等級（商店Lv\(shopLv307)）")
+                .font(.caption)
+            Text("保底：已連續\(pity309)抽未出S，第15抽必A~S，第30抽必S")
+                .font(.caption)
+            HStack(spacing: 6) {
+                Button("🎟️ 用劵召喚一名") { recruit309(useTicket: true) }
+                Button("💎 200召喚一名") { recruit309(useTicket: false) }
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            Button(guestCost309() < 0 ? "🏠 客房已滿級"
+                : "🏠 \(guestLv309 == 0 ? "重建" : "升級")客房（\(guestCost309())DaY幣）") {
+                upgradeGuest309()
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            Button("🏠⬆️ 升5級客房") { upgradeGuest5_309() }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            if !recruitMsg309.isEmpty {
+                Text(recruitMsg309).font(.caption).foregroundColor(.yellow)
+            }
+            HStack {
+                Spacer()
+                Button("關閉") { showRecruit309 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 330)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private func summonBoss309(_ kind: Int) {
+        let cost = kind == 1 ? 10000 : 5000
+        let totalLv = heroes.reduce(0) { $0 + $1.lv }
+        guard activeBoss309() == nil else {
+            bossMsg309 = "\(bossName309(activeBoss309()!.bossKind309))進行中"
+            return
+        }
+        guard totalLv >= 80 else {
+            bossMsg309 = "勇者總等級未達80（而家\(totalLv)）"
+            return
+        }
+        guard coins304 >= cost else {
+            bossMsg309 = "村長DaY幣唔夠\(cost)（而家\(coins304)，差\(cost - coins304)），冇扣錢"
+            return
+        }
+        coins304 -= cost
+        let mul = [1, 2, 3, 5, 10, 25][bossDiff309]
+        let zone = Int.random(in: 0..<4)
+        let r = Self.zoneRect308[zone]
+        let sx = (zone == 0 || zone == 2) ? r.0 + 0.02 : r.2 - 0.02
+        let sy = zone < 2 ? r.1 + 0.02 : r.3 - 0.02
+        let hp = Double(totalLv * (kind == 1 ? 150 : 100) * mul)
+        var boss = Mon286(id: nextMonId286, x: sx, y: sy,
+                          hp: hp, maxHp: hp, wander: 0, tier304: 3)
+        nextMonId286 += 1
+        boss.zone308 = zone
+        boss.type308 = zone * 4 + 3
+        boss.bossKind309 = kind
+        boss.bossMul309 = mul
+        boss.bossAtk309 = (kind == 1 ? 85 : 75) * mul
+        boss.bossLeft309 = Double((kind == 1 ? 12 : 8) * 60)
+        boss.spawnX309 = sx
+        boss.spawnY309 = sy
+        mons.append(boss)
+        bossMsg309 = "🐾 \(bossName309(kind))喺\(Self.zoneNames308[zone])最遠盡頭出現，行緊去中心寶箱！血量\(Int(hp))，攻擊力\(boss.bossAtk309)，\(kind == 1 ? 12 : 8)分鐘內擊殺，飾物掉落率\(kind == 1 ? 50 : 75)%。"
+        lastLog304 = bossMsg309
+        save304()
+    }
+    private var bossPanel309: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🐾 首領挑戰").font(.headline)
+                Spacer()
+                Button("✕") { showBoss309 = false }
+            }
+            Text("挑戰首領！首領因應勇者總等級血量會增加")
+            Text("條件限制：勇者總等級達80（而家\(heroes.reduce(0) { $0 + $1.lv })）")
+                .font(.caption)
+            Text("📜 狂獸證明書現有\(cert309)張（擊殺狂獸毛毛90%掉落，召喚神超獸消耗1張；神超獸今次未開放）")
+                .font(.caption)
+            Text("🧰 寶箱血量\(chestHpNow309())/\(chestMax309())（商店等級x1000，每3分鐘回1%）")
+                .font(.caption)
+            if let b = activeBoss309() {
+                Text("\(bossName309(b.bossKind309))\(b.bossLeaving309 ? "離開緊…" : b.bossReady309 ? "進行中，剩\(Int(b.bossLeft309) / 60):\(String(format: "%02d", Int(b.bossLeft309) % 60))" : "入場中")")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            HStack(spacing: 6) {
+                Text("挑戰難度：").font(.caption.bold())
+                ForEach(0..<6, id: \.self) { i in
+                    Button(["簡單", "普通", "中等", "困難", "地獄", "煉獄"][i]) {
+                        bossDiff309 = i
+                        save304()
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(bossDiff309 == i
+                        ? Color.purple.opacity(0.8)
+                        : Color.gray.opacity(0.5))
+                    .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            Text("難度倍率 x\([1, 2, 3, 5, 10, 25][bossDiff309])")
+                .font(.caption)
+            HStack(spacing: 8) {
+                VStack(spacing: 4) {
+                    Button("野獸呀努") { summonBoss309(0) }
+                    Text("DaY幣5000").font(.caption2)
+                }
+                VStack(spacing: 4) {
+                    Button("狂獸毛毛") { summonBoss309(1) }
+                    Text("DaY幣10000").font(.caption2)
+                }
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            if !bossMsg309.isEmpty {
+                Text(bossMsg309).font(.caption).foregroundColor(.yellow)
+            }
+            HStack {
+                Spacer()
+                Button("關閉") { showBoss309 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 340)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
     private var warehousePanel304: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -559,6 +1015,10 @@ struct TownView: View {
             Text("倉庫防具：" + (0..<8).filter { armorStock307[$0] > 0 }
                 .map { "\(Self.armorNames307[$0])x\(armorStock307[$0])" }
                 .joined(separator: "、").ifEmpty307("冇"))
+                .font(.caption)
+            Text("💎鑽石\(gems309)　🎟️勇者劵x\(tickets309)　📜狂獸證明書x\(cert309)")
+                .font(.caption)
+            Text("🏠 客房 Lv\(guestLv309)/175　勇者\(heroes.count)/\(heroCap309())人　🧰寶箱\(chestHpNow309())/\(chestMax309())")
                 .font(.caption)
             Text("材料打怪直接入倉;收購/製造/洗煉/飾物未開放")
                 .font(.caption).foregroundColor(.secondary)
@@ -603,6 +1063,10 @@ struct TownView: View {
         return 250 * lv + 120 * lv * (lv - 1) / 2 + 150
     }
     private func upgradeShop307() {
+        if activeBoss309() != nil {
+            shopMsg307 = "打Boss期間唔賣嘢，完咗先再嚟"
+            return
+        }
         let cost = 250 * shopLv307
         guard coins304 >= cost else {
             shopMsg307 = "村長唔夠錢升商店：要\(cost)DaY幣，差\(cost - coins304)"
@@ -615,6 +1079,10 @@ struct TownView: View {
         save304()
     }
     private func upgradeBuild307(_ kind: Int) {
+        if activeBoss309() != nil {
+            shopMsg307 = "打Boss期間唔賣嘢，完咗先再嚟"
+            return
+        }
         let name = kind == 0 ? "武器店" : "防具店"
         let cost = buildCost307(kind)
         guard cost >= 0 else {
@@ -636,6 +1104,10 @@ struct TownView: View {
         save304()
     }
     private func buyEquipToWarehouse307(kind: Int, idx: Int) {
+        if activeBoss309() != nil {
+            shopMsg307 = "打Boss期間唔賣嘢，完咗先再嚟"
+            return
+        }
         let name = kind == 0 ? Self.weaponNames307[idx]
             : Self.armorNames307[idx]
         guard idx < min(8, buildLv307[kind]) else {
@@ -656,6 +1128,10 @@ struct TownView: View {
         save304()
     }
     private func equipFromWarehouse307(kind: Int, idx: Int) {
+        if activeBoss309() != nil {
+            shopMsg307 = "打Boss期間唔賣嘢，完咗先再嚟"
+            return
+        }
         guard let hi = heroes.firstIndex(where: { $0.id == shopHero307 })
         else { return }
         let name = kind == 0 ? Self.weaponNames307[idx]
@@ -696,6 +1172,10 @@ struct TownView: View {
         save304()
     }
     private func buyPotion307(heroId: Int) {
+        if activeBoss309() != nil {
+            shopMsg307 = "打Boss期間唔賣嘢，完咗先再嚟"
+            return
+        }
         guard let hi = heroes.firstIndex(where: { $0.id == heroId })
         else { return }
         guard heroes[hi].potions < 10 else {
@@ -822,10 +1302,10 @@ struct TownView: View {
         ScrollView {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Image("town_hero\(hero.id)_286")
+                Image(heroImage309(hero.job305))
                     .resizable().scaledToFit().frame(width: 56, height: 56)
                 VStack(alignment: .leading) {
-                    Text("勇者\(hero.id + 1)　\(Self.jobNames305[hero.job305])　Lv\(hero.lv)")
+                    Text("勇者\(hero.id + 1)　\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305])　Lv\(hero.lv)")
                         .font(.headline)
                     Text("\(stateText304(hero))・\(Self.zoneNames308[hero.zone308])").font(.caption)
                         .foregroundColor(.secondary)
@@ -834,8 +1314,8 @@ struct TownView: View {
                 Button("✕") { selectedHero304 = nil }
             }
             Text("⚔️ 攻擊 \(hero.effAtk305)\(hero.buffLeft305 > 0 ? "（Buff+\(hero.buffPct305)% 剩\(Int(hero.buffLeft305))秒）" : "")　🛡️ 防禦 \(hero.effDef306)")
-            Text("❤️ 血量 \(Int(hero.hp))/\(Int(hero.maxHp))")
-            hpBar286(frac: hero.hp / hero.maxHp, color: .green)
+            Text("❤️ 血量 \(Int(hero.hp))/\(Int(hero.effMaxHp309))")
+            hpBar286(frac: hero.hp / hero.effMaxHp309, color: .green)
             Text("⚡ 精力 \(Int(hero.energy))/\(hero.maxEnergy304)")
             hpBar286(frac: hero.energy / Double(hero.maxEnergy304),
                      color: .orange)
@@ -861,6 +1341,26 @@ struct TownView: View {
             }
             if hero.galeLeft306 > 0 {
                 Text("💨 疾風步：攻速+\(hero.galeAtkPct306)% 移速+\(hero.galeMovePct306)% 剩\(Int(hero.galeLeft306))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.swiftLeft309 > 0 {
+                Text("💨 疾影：移速+\(25 + 5 * hero.skillLvs305[2])% 剩\(Int(hero.swiftLeft309))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.inspireLeft309 > 0 {
+                Text("🎵 激勵之歌：攻擊+\(hero.inspireFlat309) 剩\(Int(hero.inspireLeft309))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.beastLeft309 > 0 {
+                Text("🐺 野獸之力：攻擊+\(hero.beastPct309)% 剩\(Int(hero.beastLeft309))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.monkAtkLeft309 > 0 {
+                Text("🧘 養精蓄銳：攻擊+\(hero.monkAtkPct309)% 剩\(Int(hero.monkAtkLeft309))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.bondLeft309 > 0 {
+                Text("🤝 騎士的羈絆：血+\(Int(hero.bondHp309)) 攻+\(hero.bondAtk309) 防+\(hero.bondDef309) 剩\(Int(hero.bondLeft309))秒")
                     .font(.caption).foregroundColor(.yellow)
             }
             if hero.nextSkillPct305 > 0 {
@@ -973,12 +1473,17 @@ struct TownView: View {
                             armorIdx307: $0.armorIdx307,
                             weaponBonus307: $0.weaponBonus307,
                             armorBonus307: $0.armorBonus307,
-                            zone308: $0.zone308)
+                            zone308: $0.zone308,
+                            grade309: $0.grade309)
             },
             coins: coins304, mats: mats304, kills: kills286,
             shopLv307: shopLv307, buildLv307: buildLv307,
             weaponStock307: weaponStock307,
-            armorStock307: armorStock307)
+            armorStock307: armorStock307,
+            guestLv309: guestLv309, gems309: gems309,
+            tickets309: tickets309, pity309: pity309,
+            cert309: cert309, chestHp309: chestHpNow309(),
+            bossDiff309: bossDiff309)
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "town304_save_v1")
         }
@@ -1002,6 +1507,26 @@ struct TownView: View {
         if let ars = save.armorStock307, ars.count == 8 {
             armorStock307 = ars.map { max(0, $0) }
         }
+        guestLv309 = min(175, max(0, save.guestLv309 ?? 0))
+        gems309 = max(0, save.gems309 ?? 50)
+        tickets309 = max(0, save.tickets309 ?? 20)
+        pity309 = max(0, save.pity309 ?? 0)
+        cert309 = max(0, save.cert309 ?? 0)
+        chestHp309 = save.chestHp309 ?? -1
+        bossDiff309 = min(5, max(0, save.bossDiff309 ?? 0))
+        // v309招募勇者:存檔多過5位要補返入隊,唔洗進度
+        while heroes.count < save.heroes.count {
+            let i = heroes.count
+            let job = save.heroes[i].job305 ?? 0
+            let base = Self.jobBase305[min(11, max(0, job))]
+            var h = Hero304(id: i, x: 0.5, y: 0.5,
+                            hp: Double(base.1), maxHp: Double(base.1),
+                            atk: base.0, def: base.2, lv: 1, exp: 0,
+                            energy: 100, potions: 5)
+            h.job305 = min(11, max(0, job))
+            h.zone308 = i % 4
+            heroes.append(h)
+        }
         if save.mats.count == 7 {
             mats304 = save.mats.map { max(0, $0) }
         }
@@ -1009,7 +1534,7 @@ struct TownView: View {
             let s = save.heroes[i]
             heroes[i].lv = min(99, max(1, s.lv))
             heroes[i].exp = max(0, s.exp)
-            if let job = s.job305, job >= 0, job < 5 {
+            if let job = s.job305, job >= 0, job < 12 {
                 heroes[i].job305 = job
                 heroes[i].atk = max(1, s.atk)
                 heroes[i].def = max(0, s.def)
@@ -1046,10 +1571,14 @@ struct TownView: View {
                 ? max(0, s.weaponBonus307 ?? 0) : 0
             heroes[i].armorBonus307 = heroes[i].armorIdx307 >= 0
                 ? max(0, s.armorBonus307 ?? 0) : 0
+            heroes[i].grade309 = min(4, max(0, s.grade309 ?? 4))
         }
     }
 
     private func monImage308(_ m: Mon286) -> String {
+        if m.bossKind309 >= 0 {
+            return "town_boss\(m.bossKind309)_309"
+        }
         if m.type308 == 10 { return "town_mon10_308" } // 灰燼魔像自己圖
         let sp = Self.monSprite308[min(15, max(0, m.type308))]
         return sp < 4 ? "town_mon\(sp)_286" : "town_mon\(sp)_308"
@@ -1107,6 +1636,7 @@ struct TownView: View {
             }
             var cnt = mons.filter {
                 $0.zone308 == z && !$0.invader308
+                    && $0.bossKind309 < 0
             }.count
             while cnt < wildTarget308[z] {
                 spawnMon308(zone: z, invader: false)
@@ -1131,7 +1661,13 @@ struct TownView: View {
         let dist = hypot(dx, dy)
         if dist > 0.01 { heroes[hi].facingLeft = dx < 0 }
         if dist > 0.001 {
-            let step = min(dist, 0.085 * (heroes[hi].galeLeft306 > 0 ? 1 + Double(heroes[hi].galeMovePct306) / 100 : 1) * dt)
+            var speedMul309 = heroes[hi].galeLeft306 > 0
+                ? 1 + Double(heroes[hi].galeMovePct306) / 100 : 1
+            if heroes[hi].swiftLeft309 > 0 {
+                speedMul309 *= 1 + Double(
+                    25 + 5 * heroes[hi].skillLvs305[2]) / 100
+            }
+            let step = min(dist, 0.085 * speedMul309 * dt)
             heroes[hi].x = min(max(heroes[hi].x + dx / dist * step, 0.05), 0.95)
             heroes[hi].y = min(max(heroes[hi].y + dy / dist * step, 0.05), 0.95)
             heroes[hi].moving289 = true
@@ -1140,6 +1676,30 @@ struct TownView: View {
     }
 
     private func killReward304(hi: Int, mon: Mon286) {
+        if mon.bossKind309 >= 0 {
+            // Boss掉落跟Android:飾物機率75/50%,冇掉安慰金400/500
+            // 入村長袋;狂獸毛毛額外90%證明書x獎勵倍率
+            // (iOS飾物系統未搬,掉到只入倉計數講明)
+            let kind = mon.bossKind309
+            let dropRate = kind == 1 ? 50 : 75
+            var msg = "🐾 勇者\(hi + 1) 擊殺\(bossName309(kind))！"
+            if Int.random(in: 0..<100) < dropRate {
+                mats304[5] += 2 // 飾物未搬暫以魔晶x2代替,明講
+                msg += "掉落飾物（iOS飾物未開放，暫入魔晶x2）"
+            } else {
+                let consolation = kind == 1 ? 500 : 400
+                coins304 = min(999_999_999, coins304 + consolation)
+                msg += "冇掉飾物，安慰金\(consolation)DaY幣入村長袋"
+            }
+            if kind == 1 && Int.random(in: 0..<100) < 90 {
+                let rewardMul = [1, 1, 2, 3, 5, 10][bossDiff309]
+                cert309 += rewardMul
+                msg += "，額外掉落「狂獸證明書」x\(rewardMul)（現有\(cert309)張）"
+            }
+            lastLog304 = msg
+            save304()
+            return
+        }
         let tier = mon.tier304
         let zone = mon.zone308
         // 尾刀先有,跟Android公式:幣+tierx6+區x5,經驗+tierx8+區x4
@@ -1192,7 +1752,34 @@ struct TownView: View {
 
 
     // v305 技能框架:暴擊基礎10%暴傷200%跟Android
-    private func critRoll305() -> Bool { Int.random(in: 0..<100) < 10 }
+    private func critRoll305(_ hi: Int = -1) -> Bool {
+        var rate = 10
+        if hi >= 0 && hi < heroes.count
+            && heroes[hi].job305 == 5 {
+            rate += 5 * heroes[hi].skillLvs305[0] // 陰暗暴擊
+        }
+        return Int.random(in: 0..<100) < rate
+    }
+    private func applyPoison309(hi: Int, monId: Int) {
+        guard hi >= 0 && hi < heroes.count,
+              heroes[hi].job305 == 5,
+              heroes[hi].skillLvs305[1] > 0,
+              let mi = mons.firstIndex(where: { $0.id == monId })
+        else { return }
+        let lv = heroes[hi].skillLvs305[1]
+        if mons[mi].poisonLeft309 <= 0 {
+            mons[mi].poisonStacks309 = 0
+        }
+        mons[mi].poisonStacks309 = min(
+            lv, mons[mi].poisonStacks309 + 1)
+        mons[mi].poisonDps309 = max(
+            1, heroes[hi].effAtk305 * 30 / 100)
+        mons[mi].poisonLeft309 = Double(4 + lv)
+        if mons[mi].poisonTick309 <= 0 {
+            mons[mi].poisonTick309 = 1
+        }
+        mons[mi].poisonSrc309 = hi
+    }
     private func addFloat305(x: Double, y: Double, text: String,
                              crit: Bool = false) {
         floats305.append(Float305(id: nextFloatId305, x: x, y: y,
@@ -1201,10 +1788,26 @@ struct TownView: View {
         if floats305.count > 24 { floats305.removeFirst() }
     }
     // 打怪扣血+擊殺獎勵,回傳怪死咗未
-    private func damageMon305(hi: Int, monId: Int, dmg: Int) -> Bool {
+    private func damageMon305(hi: Int, monId: Int, dmg: Int,
+                              applyPoison: Bool = true) -> Bool {
         guard let mi = mons.firstIndex(where: { $0.id == monId })
         else { return true }
-        mons[mi].hp -= Double(max(1, dmg))
+        var finalDmg = max(1, dmg)
+        if mons[mi].markLeft309 > 0 {
+            finalDmg = finalDmg * 110 / 100 // 自然之怒標記+10%
+        }
+        if mons[mi].curseLeft309 > 0 {
+            finalDmg = finalDmg
+                * (100 + mons[mi].cursePct309) / 100
+        }
+        mons[mi].hp -= Double(finalDmg)
+        if mons[mi].bossKind309 >= 0
+            && mons[mi].tauntLeft306 <= 0 {
+            mons[mi].aggroHero308 = hi // 受擊仇恨
+        }
+        if applyPoison && mons[mi].hp > 0 {
+            applyPoison309(hi: hi, monId: monId)
+        }
         if mons[mi].hp <= 0 {
             let dead = mons[mi]
             mons.remove(at: mi)
@@ -1218,7 +1821,7 @@ struct TownView: View {
     // 出招:有技能出到回true(嗰下唔出普攻),未學永遠唔放
     private func castSkill305(hi: Int, targetId: Int) -> Bool {
         let job = heroes[hi].job305
-        guard job >= 0 && job <= 4 else { return false }
+        guard job >= 0 && job <= 11 else { return false }
         guard let ti = mons.firstIndex(where: { $0.id == targetId })
         else { return false }
         let tx = mons[ti].x
@@ -1228,7 +1831,7 @@ struct TownView: View {
         let atk = heroes[hi].effAtk305
         func pctDmg(_ pct: Int) -> (Int, Bool) {
             let base = max(1, atk * pct / 100)
-            let crit = critRoll305()
+            let crit = critRoll305(hi)
             return (crit ? base * 2 : base, crit)
         }
         func consumeNext305(_ dmg: Int, _ name: String) -> Int {
@@ -1506,6 +2109,443 @@ struct TownView: View {
             }
             return false
         }
+        if job >= 5 { // v309 其餘7職業,公式跟Android code
+            func aoe309(_ cx: Double, _ cy: Double, _ rad: Double,
+                        _ pct: Int, _ name: String,
+                        _ icon: String) -> Int {
+                let victims = mons.filter {
+                    $0.bossKind309 < 0 || $0.bossReady309
+                }.filter {
+                    hypot($0.x - cx, $0.y - cy) <= rad
+                }.map { $0.id }
+                var mainDmg = 0
+                for vid in victims {
+                    let (dmg, crit) = pctDmg(pct)
+                    if vid == targetId { mainDmg = dmg }
+                    if let vi = mons.firstIndex(
+                        where: { $0.id == vid }) {
+                        addFloat305(x: mons[vi].x,
+                                    y: mons[vi].y - 0.06,
+                                    text: "\(icon)\(dmg)",
+                                    crit: crit)
+                    }
+                    _ = damageMon305(hi: hi, monId: vid, dmg: dmg)
+                }
+                lastLog304 = "\(icon) 勇者\(hi + 1) 用「\(name)」，"
+                    + "\(victims.count) 隻目標受 \(mainDmg) 傷害！"
+                return victims.count
+            }
+            if job == 5 { // 盜賊:陰暗/塗毒被動,疾影自動,暗影絕殺
+                if lvs[3] > 0 && cds[3] <= 0 {
+                    heroes[hi].skillCds305[3] = Double(
+                        max(1, 18 - 2 * lvs[3]))
+                    let rate = 10 + 5 * lvs[0]
+                    let conv = min(rate, 100) * 5
+                        + max(0, rate - 100) * 10
+                    let dmg = max(1, atk * 130 / 100)
+                        * (200 + conv) / 100
+                    lastLog304 = "🌑 勇者\(hi + 1) 用「暗影絕殺」"
+                        + "（暴擊），造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "暗影 \(dmg)", crit: true)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                return false
+            }
+            if job == 6 { // 近衛騎士:橫斬>怒劈>羈絆,守護被動
+                if lvs[0] > 0 && cds[0] <= 0 {
+                    heroes[hi].skillCds305[0] = 3
+                    let (dmg, crit) = pctDmg(40 * lvs[0])
+                    lastLog304 = "⚔️ 勇者\(hi + 1) 用「橫斬」"
+                        + "\(crit ? "（暴擊）" : "")，造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "橫斬 \(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                if lvs[2] > 0 && cds[2] <= 0 {
+                    heroes[hi].skillCds305[2] = 5
+                    var dmg = max(1, atk * (70 + 20 * lvs[2]) / 100)
+                    let crit = Int.random(in: 0..<100)
+                        < 10 + 20 + 5 * lvs[2]
+                    if crit { dmg *= 2 }
+                    lastLog304 = "🪓 勇者\(hi + 1) 用「怒劈」"
+                        + "\(crit ? "（暴擊）" : "")，造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "怒劈 \(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                if lvs[3] > 0 && cds[3] <= 0
+                    && heroes[hi].bondLeft309 <= 0 {
+                    var partner: Int? = nil
+                    var bestD = 60.0 / 410
+                    for qi in heroes.indices
+                    where qi != hi && heroes[qi].job305 == 1 {
+                        let d = hypot(heroes[qi].x - heroes[hi].x,
+                                      heroes[qi].y - heroes[hi].y)
+                        if d <= bestD { bestD = d; partner = qi }
+                    }
+                    if let qi = partner {
+                        heroes[hi].skillCds305[3] = Double(
+                            max(1, 255 - 5 * lvs[3]))
+                        let pHp = heroes[qi].effMaxHp309
+                        let myHp = heroes[hi].effMaxHp309
+                        heroes[hi].bondHp309 = pHp
+                        heroes[hi].bondAtk309 = heroes[qi].effAtk305
+                        heroes[hi].bondDef309 = heroes[qi].effDef306
+                        heroes[hi].bondLeft309 = 180
+                        heroes[qi].bondHp309 = myHp
+                        heroes[qi].bondAtk309 = heroes[hi].effAtk305
+                        heroes[qi].bondDef309 = heroes[hi].effDef306
+                        heroes[qi].bondLeft309 = 180
+                        heroes[hi].hp = min(heroes[hi].effMaxHp309,
+                                            heroes[hi].hp + pHp)
+                        heroes[qi].hp = min(heroes[qi].effMaxHp309,
+                                            heroes[qi].hp + myHp)
+                        lastLog304 = "🤝 勇者\(hi + 1) 同騎士勇者\(qi + 1)"
+                            + "締結「騎士的羈絆」，雙方互相加入對方"
+                            + "血量/攻擊/防禦，維持180秒！"
+                        addFloat305(x: heroes[hi].x,
+                                    y: heroes[hi].y - 0.06,
+                                    text: "🤝羈絆")
+                        return true
+                    }
+                }
+                return false
+            }
+            if job == 7 { // 死靈:召喚>靈魂>詛咒>亡靈騎士
+                if lvs[0] > 0 && cds[0] <= 0 {
+                    heroes[hi].skillCds305[0] = 140
+                    spawnMinion309(hi: hi, kind: 0,
+                                   pct: 85 + 15 * lvs[0],
+                                   dur: 120, ox: -0.02)
+                    spawnMinion309(hi: hi, kind: 0,
+                                   pct: 85 + 15 * lvs[0],
+                                   dur: 120, ox: 0.02)
+                    lastLog304 = "💀 勇者\(hi + 1) 用「召喚骷髏」，"
+                        + "2隻骷髏喺兩旁助戰120秒！"
+                    return true
+                }
+                if lvs[1] > 0 && cds[1] <= 0 {
+                    heroes[hi].skillCds305[1] = 6
+                    if let mi = mons.firstIndex(
+                        where: { $0.id == targetId }) {
+                        mons[mi].soulDps309 = max(
+                            1, atk * (30 + 15 * lvs[1]) / 100)
+                        mons[mi].soulLeft309 = 4
+                        mons[mi].soulTick309 = 1
+                        mons[mi].soulSrc309 = hi
+                    }
+                    let (dmg, crit) = pctDmg(30 + 15 * lvs[1])
+                    heroes[hi].hp = min(heroes[hi].effMaxHp309,
+                        heroes[hi].hp + Double(dmg * 80 / 100))
+                    lastLog304 = "👻 勇者\(hi + 1) 用「靈魂吸取」"
+                        + "\(crit ? "（暴擊）" : "")，第一秒造成 \(dmg) "
+                        + "傷害，維持4秒，80%轉生命！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "👻\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                if lvs[2] > 0 && cds[2] <= 0 {
+                    heroes[hi].skillCds305[2] = Double(
+                        max(1, 27 - 2 * lvs[2]))
+                    if let mi = mons.firstIndex(
+                        where: { $0.id == targetId }) {
+                        mons[mi].cursePct309 = 25 + 5 * lvs[2]
+                        mons[mi].curseLeft309 = 10
+                    }
+                    lastLog304 = "☠️ 勇者\(hi + 1) 用「死亡詛咒」，"
+                        + "目標防禦-\(25 + 5 * lvs[2])%維持10秒！"
+                    addFloat305(x: tx, y: ty - 0.06, text: "☠️詛咒")
+                    return true
+                }
+                if lvs[3] > 0 && cds[3] <= 0 {
+                    heroes[hi].skillCds305[3] = 180
+                    spawnMinion309(hi: hi, kind: 1,
+                                   pct: 170 + 30 * lvs[3],
+                                   dur: 160, ox: 0.02)
+                    lastLog304 = "💀 勇者\(hi + 1) 用「召喚亡靈騎士」，"
+                        + "騎士喺前方助戰160秒！"
+                    return true
+                }
+                return false
+            }
+            if job == 8 { // 吟遊:激勵>治癒>震攝>天籟
+                if lvs[0] > 0 && cds[0] <= 0
+                    && heroes[hi].inspireLeft309 <= 0 {
+                    heroes[hi].skillCds305[0] = Double(195 + 5 * lvs[0])
+                    let flat = atk * (35 + 5 * lvs[0]) / 100
+                    for qi in heroes.indices
+                    where hypot(heroes[qi].x - heroes[hi].x,
+                                heroes[qi].y - heroes[hi].y)
+                        <= 50.0 / 410 {
+                        heroes[qi].inspireFlat309 = flat
+                        heroes[qi].inspireLeft309 = 180
+                    }
+                    for mi in minions309.indices
+                    where hypot(minions309[mi].x - heroes[hi].x,
+                                minions309[mi].y - heroes[hi].y)
+                        <= 50.0 / 410 {
+                        minions309[mi].inspireFlat309 = flat
+                        minions309[mi].inspireLeft309 = 180
+                    }
+                    lastLog304 = "🎵 勇者\(hi + 1) 用「激勵之歌」，"
+                        + "半徑50勇者攻擊+\(flat)維持180秒！"
+                    addFloat305(x: heroes[hi].x,
+                                y: heroes[hi].y - 0.06, text: "🎵激勵")
+                    return true
+                }
+                if lvs[1] > 0 && cds[1] <= 0 {
+                    heroes[hi].skillCds305[1] = Double(
+                        max(1, 17 - lvs[1]))
+                    let baseHeal = max(1, atk * (35 + 5 * lvs[1]) / 100)
+                    var total = 0
+                    for qi in heroes.indices
+                    where hypot(heroes[qi].x - heroes[hi].x,
+                                heroes[qi].y - heroes[hi].y)
+                        <= 50.0 / 410 {
+                        let crit = critRoll305(hi)
+                        let heal = crit ? baseHeal * 2 : baseHeal
+                        let before = heroes[qi].hp
+                        heroes[qi].hp = min(heroes[qi].effMaxHp309,
+                                            heroes[qi].hp + Double(heal))
+                        total += Int(heroes[qi].hp - before)
+                        addFloat305(x: heroes[qi].x,
+                                    y: heroes[qi].y - 0.06,
+                                    text: "🎵+\(heal)", crit: crit)
+                    }
+                    for mi in minions309.indices
+                    where hypot(minions309[mi].x - heroes[hi].x,
+                                minions309[mi].y - heroes[hi].y)
+                        <= 50.0 / 410 {
+                        let crit = critRoll305(hi)
+                        let heal = crit ? baseHeal * 2 : baseHeal
+                        let before = minions309[mi].hp
+                        minions309[mi].hp = min(
+                            minions309[mi].maxHp,
+                            minions309[mi].hp + Double(heal))
+                        total += Int(minions309[mi].hp - before)
+                    }
+                    lastLog304 = "🎵 勇者\(hi + 1) 用「治癒旋律」，"
+                        + "半徑50逐位回復 \(baseHeal) 生命"
+                        + "（實際總回復 \(total)）。"
+                    return true
+                }
+                if lvs[2] > 0 && cds[2] <= 0 {
+                    heroes[hi].skillCds305[2] = 5
+                    let (dmg, crit) = pctDmg(80 + 10 * lvs[2])
+                    lastLog304 = "🔊 勇者\(hi + 1) 用「震攝音波」，"
+                        + "造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "🔊\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                if lvs[3] > 0 && cds[3] <= 0 {
+                    heroes[hi].skillCds305[3] = Double(
+                        max(1, 10 - lvs[3]))
+                    _ = aoe309(heroes[hi].x, heroes[hi].y,
+                               50.0 / 410, 135 + 15 * lvs[3],
+                               "天籟之音", "🎶")
+                    return true
+                }
+                return false
+            }
+            if job == 9 { // 武僧:連環續>鳳凰>養精>連環
+                if heroes[hi].comboLeft309 > 0 {
+                    heroes[hi].comboLeft309 -= 1
+                    let (dmg, crit) = pctDmg(heroes[hi].comboPct309)
+                    lastLog304 = "👊 勇者\(hi + 1) 用「連環拳」，"
+                        + "造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "👊\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                let isBoss = mons.first {
+                    $0.id == targetId
+                }?.bossKind309 ?? -1 >= 0
+                if lvs[3] > 0 && cds[3] <= 0 && isBoss
+                    && heroes[hi].energy
+                        >= Double(130 + 10 * lvs[3]) {
+                    let cost = 130 + 10 * lvs[3]
+                    heroes[hi].energy -= Double(cost)
+                    let hpCost = Int(heroes[hi].hp)
+                        * (65 + 5 * lvs[3]) / 100
+                    heroes[hi].hp = max(1, heroes[hi].hp
+                                        - Double(hpCost))
+                    heroes[hi].skillCds305[3] = 30
+                    let bossMax = mons.first {
+                        $0.id == targetId
+                    }?.maxHp ?? 0
+                    var dmg = atk * (280 + 20 * lvs[3]) / 100
+                        + Int(bossMax) * lvs[3] / 100
+                    let crit = critRoll305(hi)
+                    if crit { dmg *= 2 }
+                    lastLog304 = "👊 勇者\(hi + 1) 用「阿修羅鳳凰拳」，"
+                        + "消耗\(cost)精力及\(hpCost)血量，"
+                        + "造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "🔥\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                if lvs[2] > 0 && cds[2] <= 0
+                    && heroes[hi].monkAtkLeft309 <= 0 {
+                    heroes[hi].skillCds305[2] = Double(45 + 5 * lvs[2])
+                    heroes[hi].monkAtkPct309 = 40 + 10 * lvs[2]
+                    heroes[hi].monkAtkLeft309 = 150
+                    let en = 40 + 10 * lvs[2]
+                    heroes[hi].energy = min(
+                        Double(heroes[hi].maxEnergy304),
+                        heroes[hi].energy + Double(en))
+                    lastLog304 = "🧘 勇者\(hi + 1) 用「養精蓄銳」，"
+                        + "攻擊力+\(heroes[hi].monkAtkPct309)%"
+                        + "維持150秒，精力+\(en)！"
+                    addFloat305(x: heroes[hi].x,
+                                y: heroes[hi].y - 0.06, text: "🧘養精")
+                    return true
+                }
+                if lvs[0] > 0 && cds[0] <= 0 {
+                    heroes[hi].skillCds305[0] = Double(
+                        max(1, 9 - lvs[0]))
+                    heroes[hi].comboPct309 = 30 + 10 * lvs[0]
+                    heroes[hi].comboLeft309 = 2
+                    let (dmg, crit) = pctDmg(heroes[hi].comboPct309)
+                    lastLog304 = "👊 勇者\(hi + 1) 用「連環拳」，"
+                        + "造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "👊\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                return false
+            }
+            if job == 10 { // 炮手:散射>終極>炮擊,裝填被動
+                if lvs[1] > 0 && cds[1] <= 0 {
+                    heroes[hi].skillCds305[1] = 3
+                    let baseAng = atan2(ty - heroes[hi].y,
+                                        tx - heroes[hi].x)
+                    let victims = mons.filter { m in
+                        let d = hypot(m.x - heroes[hi].x,
+                                      m.y - heroes[hi].y)
+                        if d > 35.0 / 410 { return false }
+                        var da = atan2(m.y - heroes[hi].y,
+                                       m.x - heroes[hi].x) - baseAng
+                        while da > Double.pi { da -= 2 * Double.pi }
+                        while da < -Double.pi { da += 2 * Double.pi }
+                        return abs(da) <= Double.pi / 4
+                    }.map { $0.id }
+                    var mainDmg = 0
+                    for vid in victims {
+                        let (dmg, crit) = pctDmg(100 + 20 * lvs[1])
+                        if vid == targetId { mainDmg = dmg }
+                        if let vi = mons.firstIndex(
+                            where: { $0.id == vid }) {
+                            addFloat305(x: mons[vi].x,
+                                        y: mons[vi].y - 0.06,
+                                        text: "🎯\(dmg)", crit: crit)
+                        }
+                        _ = damageMon305(hi: hi, monId: vid, dmg: dmg)
+                    }
+                    lastLog304 = "🎯 勇者\(hi + 1) 用「散射」，"
+                        + "扇形90度造成 \(mainDmg) 傷害！"
+                    return true
+                }
+                if lvs[3] > 0 && cds[3] <= 0 {
+                    heroes[hi].skillCds305[3] = Double(
+                        max(1, 10 - lvs[3]))
+                    _ = aoe309(tx, ty, 50.0 / 410,
+                               160 + 20 * lvs[3], "終極炮擊", "💥")
+                    return true
+                }
+                if lvs[0] > 0 && cds[0] <= 0 {
+                    heroes[hi].skillCds305[0] = Double(
+                        max(1, 8 - lvs[0]))
+                    let (dmg, crit) = pctDmg(60 + 10 * lvs[0])
+                    lastLog304 = "💣 勇者\(hi + 1) 用「炮擊」，"
+                        + "爆炸對準目標造成 \(dmg) 傷害！"
+                    addFloat305(x: tx, y: ty - 0.06,
+                                text: "💣\(dmg)", crit: crit)
+                    _ = damageMon305(hi: hi, monId: targetId,
+                                     dmg: dmg)
+                    return true
+                }
+                return false
+            }
+            // 德魯伊:野獸>自然治療>藤蔓>自然之怒
+            if lvs[2] > 0 && cds[2] <= 0
+                && heroes[hi].beastLeft309 <= 0 {
+                heroes[hi].skillCds305[2] = Double(
+                    max(5, 85 - 5 * lvs[2]))
+                heroes[hi].beastPct309 = 35 + 15 * lvs[2]
+                heroes[hi].beastLeft309 = 60
+                lastLog304 = "🐺 勇者\(hi + 1) 用「野獸之力」，"
+                    + "攻擊力+\(heroes[hi].beastPct309)%維持60秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "🐺野獸之力")
+                return true
+            }
+            if lvs[1] > 0 && cds[1] <= 0
+                && heroes[hi].hp < heroes[hi].effMaxHp309 * 0.85 {
+                heroes[hi].skillCds305[1] = Double(
+                    max(1, 10 - lvs[1]))
+                let crit = critRoll305(hi)
+                var heal = max(1, atk * (180 + 20 * lvs[1]) / 100)
+                if crit { heal *= 2 }
+                heroes[hi].hp = min(heroes[hi].effMaxHp309,
+                                    heroes[hi].hp + Double(heal))
+                lastLog304 = "🌿 勇者\(hi + 1) 用「自然治療」，"
+                    + "回復 \(heal) 生命。"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "🌿+\(heal)", crit: crit)
+                return true
+            }
+            if lvs[0] > 0 && cds[0] <= 0 {
+                heroes[hi].skillCds305[0] = 7
+                let (dmg, crit) = pctDmg(100 + 10 * lvs[0])
+                let isBoss = mons.first {
+                    $0.id == targetId
+                }?.bossKind309 ?? -1 >= 0
+                if let mi = mons.firstIndex(
+                    where: { $0.id == targetId }) {
+                    mons[mi].rootLeft309 = isBoss ? 1 : 2
+                }
+                lastLog304 = "🌿 勇者\(hi + 1) 用「藤蔓纏繞」，"
+                    + "造成 \(dmg) 傷害，禁止目標攻擊"
+                    + "\(isBoss ? 1 : 2)秒（可移動）！"
+                addFloat305(x: tx, y: ty - 0.06,
+                            text: "🌿\(dmg)", crit: crit)
+                _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                return true
+            }
+            if lvs[3] > 0 && cds[3] <= 0 {
+                heroes[hi].skillCds305[3] = 12
+                let (dmg, crit) = pctDmg(115 + 25 * lvs[3])
+                if let mi = mons.firstIndex(
+                    where: { $0.id == targetId }) {
+                    mons[mi].markLeft309 = 10
+                }
+                lastLog304 = "🌳 勇者\(hi + 1) 用「自然之怒」，"
+                    + "造成 \(dmg) 傷害，標記10秒受傷+10%！"
+                addFloat305(x: tx, y: ty - 0.06,
+                            text: "🌳\(dmg)", crit: crit)
+                _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                return true
+            }
+            return false
+        }
         // 劍士:不屈意志>乾坤一擲>連擊>劍術奧義,跟Android次序
         if lvs[2] > 0 && cds[2] <= 0 && heroes[hi].buffLeft305 <= 0 {
             heroes[hi].buffPct305 = 40 + 10 * lvs[2]
@@ -1574,6 +2614,364 @@ struct TownView: View {
         return false
     }
 
+    private func spawnMinion309(hi: Int, kind: Int, pct: Int,
+                                dur: Double, ox: Double) {
+        let hp = max(1, heroes[hi].effMaxHp309
+            * Double(pct) / 100)
+        var m = Minion309(
+            id: nextMinionId309, owner309: hi, kind309: kind,
+            x: min(max(heroes[hi].x + ox, 0.04), 0.96),
+            y: min(max(heroes[hi].y + 0.01, 0.04), 0.96),
+            hp: hp, maxHp: hp,
+            atk309: max(1, heroes[hi].effAtk305 * pct / 100),
+            def309: max(0, heroes[hi].effDef306 * pct / 100),
+            left309: dur)
+        nextMinionId309 += 1
+        m.undyingReduce309 = heroes[hi].undyingReduce306
+        minions309.append(m)
+    }
+    private func hurtHero309(hi: Int, raw: Int,
+                             fromBoss: Bool) {
+        // 召喚物優先承傷:骷髏先,亡靈騎士次,跟Android
+        for kind in [0, 1] {
+            if let mi = minions309.firstIndex(where: {
+                $0.owner309 == hi && $0.kind309 == kind
+                    && $0.hp > 0
+            }) {
+                var taken = max(1, raw - minions309[mi].def309)
+                if kind == 1 { taken = taken * 80 / 100 }
+                if minions309[mi].undyingReduce309 > 0 {
+                    taken = max(1, taken
+                        * (100 - minions309[mi].undyingReduce309)
+                        / 100)
+                }
+                minions309[mi].hp -= Double(taken)
+                addFloat305(x: minions309[mi].x,
+                            y: minions309[mi].y - 0.06,
+                            text: "💀-\(taken)")
+                return
+            }
+        }
+        var taken = max(1, raw - heroes[hi].effDef306)
+        if heroes[hi].holyLeft306 > 0 {
+            taken = max(1, taken
+                * (100 - heroes[hi].holyReduce306) / 100)
+        }
+        if heroes[hi].undyingLeft306 > 0 {
+            taken = max(1, taken
+                * (100 - heroes[hi].undyingReduce306) / 100)
+        }
+        heroes[hi].hp = max(1, heroes[hi].hp - Double(taken))
+        if fromBoss && heroes[hi].job305 == 9
+            && heroes[hi].skillLvs305[1] > 0 {
+            heroes[hi].monkStacks309 = min(
+                3, heroes[hi].monkStacks309 + 1)
+            heroes[hi].monkStacksLeft309 = 30
+        }
+    }
+    private func hitChest309(_ dmg: Int, _ who: String) {
+        if chestHp309 < 0 { chestHp309 = chestMax309() }
+        chestHp309 -= dmg
+        if chestHp309 > 0 { return }
+        let lose = coins304 * 75 / 100
+        coins304 -= lose
+        chestHp309 = chestMax309()
+        for i in mons.indices
+        where mons[i].bossKind309 >= 0 || mons[i].invader308 {
+            mons[i].bossLeaving309 = true
+            mons[i].aggroHero308 = -1
+        }
+        lastLog304 = "🧰 水池寶箱俾\(who)毀滅！村長損失75% "
+            + "DaY幣（-\(lose)，剩\(coins304)）。寶箱已回滿，"
+            + "怪群/Boss離開緊。"
+        save304()
+    }
+    private func bossAttack309(mi: Int) {
+        let kind = mons[mi].bossKind309
+        let raw0 = mons[mi].atkDownLeft306 > 0
+            ? max(1, mons[mi].bossAtk309
+                * (100 - mons[mi].atkDownPct306) / 100)
+            : mons[mi].bossAtk309
+        let aggro = mons[mi].aggroHero308
+        let tx = aggro >= 0 && aggro < heroes.count
+            ? heroes[aggro].x : 0.50
+        let ty = aggro >= 0 && aggro < heroes.count
+            ? heroes[aggro].y : 0.50
+        let modeAoE = mons[mi].bossAtkCount309 >= 2
+            && Int.random(in: 0..<100) < 50
+        mons[mi].bossAtkCount309 = modeAoE
+            ? 0 : mons[mi].bossAtkCount309 + 1
+        if !modeAoE {
+            if aggro >= 0 && aggro < heroes.count {
+                hurtHero309(hi: aggro, raw: raw0, fromBoss: true)
+                addFloat305(x: heroes[aggro].x,
+                            y: heroes[aggro].y - 0.06,
+                            text: "💥-\(raw0)")
+            } else {
+                hitChest309(raw0, bossName309(kind))
+                addFloat305(x: 0.50, y: 0.44,
+                            text: "🧰-\(raw0)")
+            }
+            return
+        }
+        // 範圍技:呀努扇形40/90度,毛毛半徑80;寶箱免疫
+        let bx = mons[mi].x
+        let by = mons[mi].y
+        let baseAng = atan2(ty - by, tx - bx)
+        func inArea(_ x: Double, _ y: Double) -> Bool {
+            let d = hypot(x - bx, y - by)
+            if kind == 1 { return d <= 80.0 / 410 }
+            if d > 40.0 / 410 { return false }
+            var da = atan2(y - by, x - bx) - baseAng
+            while da > Double.pi { da -= 2 * Double.pi }
+            while da < -Double.pi { da += 2 * Double.pi }
+            return abs(da) <= Double.pi / 4
+        }
+        var heroHits = 0
+        for hi in heroes.indices
+        where heroes[hi].state304 == "hunt"
+            && inArea(heroes[hi].x, heroes[hi].y) {
+            // 不滅聖盾承傷:半徑50內騎士受80%
+            var transferred = false
+            if heroes[hi].job305 != 1 {
+                for ki in heroes.indices
+                where heroes[ki].job305 == 1
+                    && heroes[ki].undyingAuraLeft306 > 0
+                    && hypot(heroes[hi].x - heroes[ki].x,
+                             heroes[hi].y - heroes[ki].y)
+                        <= 50.0 / 410 {
+                    hurtHero309(hi: ki, raw: raw0 * 80 / 100,
+                                fromBoss: true)
+                    transferred = true
+                    break
+                }
+            }
+            if !transferred {
+                hurtHero309(hi: hi, raw: raw0, fromBoss: true)
+            }
+            heroHits += 1
+        }
+        var wildHits = 0
+        for wid in mons.map({ $0.id }) {
+            guard let wi = mons.firstIndex(
+                where: { $0.id == wid }),
+                mons[wi].bossKind309 < 0,
+                inArea(mons[wi].x, mons[wi].y) else { continue }
+            mons[wi].hp -= Double(raw0)
+            wildHits += 1
+            if mons[wi].hp <= 0 {
+                mons.remove(at: wi)
+                ensureWilds308()
+            }
+        }
+        for mi2 in minions309.indices
+        where inArea(minions309[mi2].x, minions309[mi2].y) {
+            minions309[mi2].hp -= Double(max(
+                1, raw0 - minions309[mi2].def309))
+        }
+        lastLog304 = "💥 \(bossName309(kind))"
+            + "\(kind == 1 ? "範圍技能" : "扇形技")擊中 "
+            + "\(wildHits) 隻野怪、\(heroHits) 名勇者"
+            + "（寶箱免疫，野怪掉落憑空消失）。"
+    }
+    private func tickBoss309(dt: Double) {
+        // 寶箱每3分鐘回1%
+        chestRegen309 += dt
+        if chestRegen309 >= 180 {
+            chestRegen309 = 0
+            if chestHp309 >= 0 && chestHp309 < chestMax309() {
+                chestHp309 = min(chestMax309(), chestHp309
+                    + max(1, chestMax309() / 100))
+            }
+        }
+        guard let mi = mons.firstIndex(
+            where: { $0.bossKind309 >= 0 }) else { return }
+        if mons[mi].bossLeaving309 {
+            let dx = mons[mi].spawnX309 - mons[mi].x
+            let dy = mons[mi].spawnY309 - mons[mi].y
+            let d = hypot(dx, dy)
+            if d < 0.03 {
+                let name = bossName309(mons[mi].bossKind309)
+                mons.remove(at: mi)
+                lastLog304 = "🐾 \(name)離開咗城鎮。"
+            } else {
+                let step = min(d, 0.10 * dt)
+                mons[mi].x += dx / d * step
+                mons[mi].y += dy / d * step
+            }
+            return
+        }
+        mons[mi].bossLeft309 -= dt
+        if mons[mi].bossLeft309 <= 0 {
+            mons[mi].bossLeaving309 = true
+            lastLog304 = "🐾 \(bossName309(mons[mi].bossKind309))"
+                + "夠鐘離開，唔掉落。"
+            return
+        }
+        if !mons[mi].bossReady309 {
+            let dx = 0.50 - mons[mi].x
+            let dy = 0.50 - mons[mi].y
+            let d = hypot(dx, dy)
+            if d > 0.025 {
+                let step = min(d, 0.10 * dt)
+                mons[mi].x += dx / d * step
+                mons[mi].y += dy / d * step
+                mons[mi].bossWalked309 += step
+            }
+            if mons[mi].bossWalked309 >= 140.0 / 410
+                || d <= 0.025 {
+                mons[mi].bossReady309 = true
+                lastLog304 = "🐾 \(bossName309(mons[mi].bossKind309))"
+                    + "行入城鎮範圍，可以開打喇！"
+            }
+            return
+        }
+        // 仇恨目標/寶箱
+        var aggro = mons[mi].aggroHero308
+        if mons[mi].tauntLeft306 > 0 {
+            aggro = mons[mi].tauntHero306
+            mons[mi].aggroHero308 = aggro
+        }
+        if aggro < 0 || aggro >= heroes.count
+            || heroes[aggro].state304 != "hunt" {
+            aggro = -1
+            mons[mi].aggroHero308 = -1
+        }
+        let reach = (mons[mi].bossKind309 == 0
+            ? 40.0 : 25.0) / 410
+        let tx = aggro >= 0 ? heroes[aggro].x : 0.50
+        let ty = aggro >= 0 ? heroes[aggro].y : 0.50
+        let d = hypot(tx - mons[mi].x, ty - mons[mi].y)
+        if d > reach {
+            let step = min(d - reach, 0.07 * dt)
+            mons[mi].x += (tx - mons[mi].x) / d * step
+            mons[mi].y += (ty - mons[mi].y) / d * step
+        } else if mons[mi].atkCd308 <= 0
+            && mons[mi].rootLeft309 <= 0 {
+            mons[mi].atkCd308 = mons[mi].bossKind309 == 0
+                ? 0.5 : 1.0
+            bossAttack309(mi: mi)
+        }
+    }
+    private func tickMinions309(dt: Double) {
+        minions309.removeAll {
+            $0.left309 <= 0 || $0.hp <= 0
+                || $0.owner309 >= heroes.count
+        }
+        for mi in minions309.indices {
+            minions309[mi].left309 -= dt
+            minions309[mi].atkCd309 = max(
+                0, minions309[mi].atkCd309 - dt)
+            minions309[mi].inspireLeft309 = max(
+                0, minions309[mi].inspireLeft309 - dt)
+            let owner = minions309[mi].owner309
+            // 跟召喚者目標,冇先搵半徑20內最近怪
+            var target: Mon286? = nil
+            if let boss = activeBoss309(), boss.bossReady309,
+               !boss.bossLeaving309 {
+                target = boss
+            } else {
+                target = mons.filter {
+                    $0.bossKind309 < 0
+                        && hypot($0.x - heroes[owner].x,
+                                 $0.y - heroes[owner].y)
+                            <= 20.0 / 410
+                }.min {
+                    hypot($0.x - minions309[mi].x,
+                          $0.y - minions309[mi].y)
+                    < hypot($1.x - minions309[mi].x,
+                            $1.y - minions309[mi].y)
+                }
+            }
+            let gx = target?.x ?? heroes[owner].x
+            let gy = target?.y ?? heroes[owner].y + 0.02
+            let d = hypot(gx - minions309[mi].x,
+                          gy - minions309[mi].y)
+            if d > 0.07 {
+                let step = min(d - 0.05, 0.13 * dt)
+                minions309[mi].x += (gx - minions309[mi].x)
+                    / d * step
+                minions309[mi].y += (gy - minions309[mi].y)
+                    / d * step
+            } else if let t = target,
+                      minions309[mi].atkCd309 <= 0 {
+                minions309[mi].atkCd309 = minions309[mi].kind309 == 1
+                    ? 0.667 : 1.0
+                var dmg = max(1, minions309[mi].atk309
+                    + (minions309[mi].inspireLeft309 > 0
+                        ? minions309[mi].inspireFlat309 : 0)
+                    + Int.random(in: -2...2))
+                let crit = critRoll305(owner)
+                if crit { dmg *= 2 }
+                addFloat305(x: t.x, y: t.y - 0.06,
+                            text: "💀\(dmg)", crit: crit)
+                _ = damageMon305(hi: owner, monId: t.id,
+                                 dmg: dmg, applyPoison: false)
+            }
+        }
+    }
+    private func tickDots309(dt: Double) {
+        for monId in mons.map({ $0.id }) {
+            guard let mi = mons.firstIndex(
+                where: { $0.id == monId }) else { continue }
+            mons[mi].curseLeft309 = max(
+                0, mons[mi].curseLeft309 - dt)
+            mons[mi].markLeft309 = max(
+                0, mons[mi].markLeft309 - dt)
+            mons[mi].rootLeft309 = max(
+                0, mons[mi].rootLeft309 - dt)
+            if mons[mi].poisonLeft309 > 0
+                && mons[mi].poisonStacks309 > 0 {
+                mons[mi].poisonLeft309 -= dt
+                mons[mi].poisonTick309 -= dt
+                if mons[mi].poisonTick309 <= 0 {
+                    mons[mi].poisonTick309 += 1
+                    let src = mons[mi].poisonSrc309
+                    let crit = critRoll305(src)
+                    let dmg = mons[mi].poisonStacks309
+                        * mons[mi].poisonDps309 * (crit ? 2 : 1)
+                    addFloat305(x: mons[mi].x, y: mons[mi].y - 0.06,
+                                text: "☠️\(dmg)", crit: crit)
+                    if src >= 0 && src < heroes.count {
+                        _ = damageMon305(hi: src, monId: monId,
+                                         dmg: dmg,
+                                         applyPoison: false)
+                    }
+                    if let mi2 = mons.firstIndex(
+                        where: { $0.id == monId }),
+                       mons[mi2].poisonLeft309 <= 0 {
+                        mons[mi2].poisonStacks309 = 0
+                    }
+                }
+            }
+            guard let mi3 = mons.firstIndex(
+                where: { $0.id == monId }) else { continue }
+            if mons[mi3].soulLeft309 > 0 {
+                mons[mi3].soulLeft309 -= dt
+                mons[mi3].soulTick309 -= dt
+                if mons[mi3].soulTick309 <= 0 {
+                    mons[mi3].soulTick309 += 1
+                    let src = mons[mi3].soulSrc309
+                    let crit = critRoll305(src)
+                    let dmg = mons[mi3].soulDps309
+                        * (crit ? 2 : 1)
+                    addFloat305(x: mons[mi3].x,
+                                y: mons[mi3].y - 0.06,
+                                text: "👻\(dmg)", crit: crit)
+                    if src >= 0 && src < heroes.count {
+                        heroes[src].hp = min(
+                            heroes[src].effMaxHp309,
+                            heroes[src].hp
+                                + Double(dmg * 80 / 100))
+                        _ = damageMon305(hi: src, monId: monId,
+                                         dmg: dmg,
+                                         applyPoison: false)
+                    }
+                }
+            }
+        }
+    }
+
     private func tick286() {
         let dt = 0.1
         tickCount289 += 1
@@ -1583,7 +2981,21 @@ struct TownView: View {
             invasionClock308 -= 480
             spawnInvasion308()
         }
+        tickBoss309(dt: dt)
+        tickMinions309(dt: dt)
+        tickDots309(dt: dt)
         for i in mons.indices {
+            if mons[i].bossKind309 >= 0 {
+                mons[i].tauntLeft306 = max(
+                    0, mons[i].tauntLeft306 - dt)
+                mons[i].atkDownLeft306 = max(
+                    0, mons[i].atkDownLeft306 - dt)
+                if mons[i].atkDownLeft306 <= 0 {
+                    mons[i].atkDownPct306 = 0
+                }
+                mons[i].atkCd308 = max(0, mons[i].atkCd308 - dt)
+                continue
+            }
             mons[i].tauntLeft306 = max(0, mons[i].tauntLeft306 - dt)
             mons[i].atkDownLeft306 = max(0, mons[i].atkDownLeft306 - dt)
             if mons[i].atkDownLeft306 <= 0 { mons[i].atkDownPct306 = 0 }
@@ -1677,6 +3089,26 @@ struct TownView: View {
             heroes[hi].blessingLeft306 = max(0, heroes[hi].blessingLeft306 - dt)
             heroes[hi].galeLeft306 = max(0, heroes[hi].galeLeft306 - dt)
             heroes[hi].undyingAuraLeft306 = max(0, heroes[hi].undyingAuraLeft306 - dt)
+            heroes[hi].swiftLeft309 = max(0, heroes[hi].swiftLeft309 - dt)
+            heroes[hi].swiftCd309 = max(0, heroes[hi].swiftCd309 - dt)
+            heroes[hi].inspireLeft309 = max(0, heroes[hi].inspireLeft309 - dt)
+            heroes[hi].beastLeft309 = max(0, heroes[hi].beastLeft309 - dt)
+            heroes[hi].monkAtkLeft309 = max(0, heroes[hi].monkAtkLeft309 - dt)
+            heroes[hi].monkStacksLeft309 = max(0, heroes[hi].monkStacksLeft309 - dt)
+            if heroes[hi].monkStacksLeft309 <= 0 {
+                heroes[hi].monkStacks309 = 0
+            }
+            heroes[hi].bondLeft309 = max(0, heroes[hi].bondLeft309 - dt)
+            // 疾影自動啟動,跟Android maybeSwift
+            if heroes[hi].job305 == 5
+                && heroes[hi].skillLvs305[2] > 0
+                && heroes[hi].state304 == "hunt"
+                && heroes[hi].swiftCd309 <= 0 {
+                let lv = heroes[hi].skillLvs305[2]
+                heroes[hi].swiftLeft309 = Double(20 + 10 * lv)
+                heroes[hi].swiftCd309 = Double(120 - 10 * lv)
+                lastLog304 = "💨 勇者\(hi + 1) 用「疾影」，移速+\(25 + 5 * lv)%，普攻\(30 + 10 * lv)%機率附加影攻擊\(90 + 10 * lv)%攻擊力，維持\(20 + 10 * lv)秒！"
+            }
             var bestReduce = 0
             for ki in heroes.indices
             where heroes[ki].job305 == 1
@@ -1688,6 +3120,10 @@ struct TownView: View {
                                  5 + 5 * heroes[ki].skillLvs305[3])
             }
             heroes[hi].undyingReduce306 = bestReduce
+            for mi in minions309.indices
+            where minions309[mi].owner309 == hi {
+                minions309[mi].undyingReduce309 = bestReduce
+            }
             heroes[hi].undyingLeft306 = bestReduce > 0 ? 1 : 0
         }
         // 浮字上升消失
@@ -1782,18 +3218,25 @@ struct TownView: View {
             }
             // 優先:怪獸群>自己區野怪;普通怪最多3人鎖定,
             // 距離+每多1人罰40/410分散,跟Android huntNext
+            let boss309 = mons.filter {
+                $0.bossKind309 >= 0 && $0.bossReady309
+                    && !$0.bossLeaving309
+            }
             let invaders308 = mons.filter { $0.invader308 }
-            let pool308 = !invaders308.isEmpty ? invaders308
+            let pool308 = !boss309.isEmpty ? boss309
+                : !invaders308.isEmpty ? invaders308
                 : mons.filter {
                     $0.zone308 == heroes[hi].zone308
                         && !heroes[hi].blacklist308.contains($0.id)
                 }
-            let fallback308 = !invaders308.isEmpty ? invaders308
+            let fallback308 = !boss309.isEmpty ? boss309
+                : !invaders308.isEmpty ? invaders308
                 : mons.filter { $0.zone308 == heroes[hi].zone308 }
             func pick308(_ pool: [Mon286],
                          _ cap3: Bool) -> Mon286? {
                 pool.filter {
                     !cap3 || $0.invader308
+                        || $0.bossKind309 >= 0
                         || (claimed308[$0.id] ?? 0) < 3
                 }.min {
                     hypot($0.x - heroes[hi].x, $0.y - heroes[hi].y)
@@ -1825,6 +3268,7 @@ struct TownView: View {
                              target.y - heroes[hi].y)
             if dist > 0.08 {
                 if !target.invader308
+                    && target.bossKind309 < 0
                     && heroes[hi].chaseTime308 > 5 {
                     heroes[hi].blacklist308.insert(target.id)
                     heroes[hi].chaseId308 = -1
@@ -1840,7 +3284,15 @@ struct TownView: View {
                 }
                 heroes[hi].moving289 = false
                 if heroes[hi].atkCd <= 0 {
-                    heroes[hi].atkCd = heroes[hi].galeLeft306 > 0 ? 1.0 / (1 + Double(heroes[hi].galeAtkPct306) / 100) : 1.0
+                    var atkSpd309 = heroes[hi].galeLeft306 > 0
+                        ? 1 + Double(heroes[hi].galeAtkPct306) / 100
+                        : 1.0
+                    if heroes[hi].job305 == 10
+                        && heroes[hi].skillLvs305[2] > 0 {
+                        atkSpd309 *= 1 + Double(
+                            20 + 10 * heroes[hi].skillLvs305[2]) / 100
+                    }
+                    heroes[hi].atkCd = 1.0 / atkSpd309
                     // 每攻擊3下扣1精力
                     heroes[hi].atkCount304 += 1
                     if heroes[hi].atkCount304 >= 3 {
@@ -1851,7 +3303,7 @@ struct TownView: View {
                     let casted305 = castSkill305(hi: hi,
                                                  targetId: target.id)
                     if !casted305 {
-                        let crit = critRoll305()
+                        let crit = critRoll305(hi)
                         var dmg = max(1, heroes[hi].effAtk305
                                       + Int.random(in: -2...3))
                         if crit { dmg *= 2 }
@@ -1870,6 +3322,25 @@ struct TownView: View {
                                 + "\(mCrit ? "（暴擊）" : "")，額外造成 \(extra) 傷害！"
                             addFloat305(x: target.x, y: target.y - 0.10,
                                         text: "連射 \(extra)", crit: mCrit)
+                        }
+                        // 疾影影攻擊,跟Android
+                        if heroes[hi].job305 == 5
+                            && heroes[hi].swiftLeft309 > 0
+                            && heroes[hi].skillLvs305[2] > 0
+                            && Int.random(in: 0..<100) < min(
+                                100, 30 + 10
+                                    * heroes[hi].skillLvs305[2]) {
+                            let lvS = heroes[hi].skillLvs305[2]
+                            var shadow = heroes[hi].effAtk305
+                                * (90 + 10 * lvS) / 100
+                            let sCrit = critRoll305(hi)
+                            if sCrit { shadow *= 2 }
+                            dmg += shadow
+                            lastLog304 = "🌑 勇者\(hi + 1)「疾影影攻擊\(sCrit ? "（暴擊）" : "")」，造成 \(shadow) 傷害！"
+                            addFloat305(x: target.x,
+                                        y: target.y - 0.10,
+                                        text: "🌑\(shadow)",
+                                        crit: sCrit)
                         }
                         addFloat305(x: target.x, y: target.y - 0.06,
                                     text: "\(dmg)", crit: crit)
