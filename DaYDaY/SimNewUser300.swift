@@ -221,7 +221,8 @@ enum Sim300 {
 /// 手冊跳頁請求（跨 sheet 傳遞）：pending 係要喺主頁/搜尋出嘅教學，
 /// returnToManual 係睇完返手冊揀單。
 enum ManualTut300 {
-    private static let defaults = UserDefaults.standard
+    // v302 computed唔存static(同TutorialStore299,避static storage嫌疑)
+    private static var defaults: UserDefaults { .standard }
     static var pending: TutorialKind299? {
         get {
             defaults.string(forKey: "tut300.manualPending")

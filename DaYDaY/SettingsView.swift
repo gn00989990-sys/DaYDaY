@@ -38,7 +38,12 @@ struct SettingsView: View {
     @State private var goShift299 = false
     @State private var cloudTutShownThisSession299 = false
     // v300 手冊跳頁/睇完返手冊
-    @State private var manualDest300: TutorialKind299? = nil
+    // v302 唔再用navigationDestination(item:)(v300/v301兩次
+    // SwiftCompile都喺嗰度附近失敗),改跟goCloud299嘅
+    // isPresented Bool寫法,三個目的地各一個Bool。
+    @State private var goManualLanguage302 = false
+    @State private var goManualCloud302 = false
+    @State private var goManualShift302 = false
     @State private var goManual300 = false
 
     private let presetTrios: [[String]] = [
@@ -149,7 +154,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 1.301").foregroundColor(.secondary)
+                                Text("現在使用版本 1.302").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -261,11 +266,13 @@ struct SettingsView: View {
                 ForEach(TutorialKind299.allCases) { kind in
                     Button(kind.manualLabel) {
                         switch kind {
-                        case .language, .cloud:
-                            manualDest300 = kind
+                        case .language:
+                            goManualLanguage302 = true
+                        case .cloud:
+                            goManualCloud302 = true
                         case .shift:
                             ManualTut300.suppressShiftCard = true
-                            manualDest300 = kind
+                            goManualShift302 = true
                         case .home, .voice, .tag, .search:
                             ManualTut300.pending = kind
                             ManualTut300.returnToManual = true
@@ -278,31 +285,25 @@ struct SettingsView: View {
         }
         .navigationTitle("🎓 新手教學手冊")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $manualDest300) { kind in
-            manualDestView301(kind)
-        }
-    }
-
-    // v301 手冊跳頁目的地:用普通函數switch+return AnyView,
-    // 唔好喺ViewBuilder closure入面switch俾型別推斷/隔離出事
-    // (v300 Codemagic SwiftCompile喺呢度switch附近失敗)。
-    private func manualDestView301(_ kind: TutorialKind299) -> AnyView {
-        switch kind {
-        case .language:
-            return AnyView(ManualTutorialDest300(kind: .language) {
+        // v302 三個目的地inline寫,跟body入面goCloud299/goShift299
+        // 同一模式(v299編譯成功過嘅寫法),唔經普通函數/AnyView。
+        .navigationDestination(isPresented: $goManualLanguage302) {
+            ManualTutorialDest300(kind: .language) {
                 List { languageSection288 }.homeList288()
                     .navigationTitle("🌐 多語言")
-            })
-        case .cloud:
-            return AnyView(ManualTutorialDest300(kind: .cloud) {
+            }
+        }
+        .navigationDestination(isPresented: $goManualCloud302) {
+            ManualTutorialDest300(kind: .cloud) {
                 List { cloudSection287 }.homeList288()
                     .navigationTitle("☁️ 雲端同步")
-            })
-        default:
-            return AnyView(ManualTutorialDest300(kind: .shift) {
+            }
+        }
+        .navigationDestination(isPresented: $goManualShift302) {
+            ManualTutorialDest300(kind: .shift) {
                 shiftSettingsPage299
             }
-            .onDisappear { ManualTut300.suppressShiftCard = false })
+            .onDisappear { ManualTut300.suppressShiftCard = false }
         }
     }
 
@@ -458,7 +459,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.301").foregroundColor(.secondary)
+            Text("現在使用版本 1.302").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -592,7 +593,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.301").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.302").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -1093,7 +1094,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.301",
+            "app_version": "iOS 1.302",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)

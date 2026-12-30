@@ -38,7 +38,9 @@ enum TutorialKind299: String, CaseIterable, Identifiable, Hashable {
 }
 
 enum TutorialStore299 {
-    private static let defaults = UserDefaults.standard
+    // v302 computed唔存static(UserDefaults唔係Sendable,
+    // static storage喺嚴格並發檢查下係嫌疑位)
+    private static var defaults: UserDefaults { .standard }
     private static func seenKey(_ kind: TutorialKind299) -> String {
         "tut299.seen.\(kind.rawValue)"
     }
