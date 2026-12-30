@@ -254,6 +254,11 @@ struct TownView: View {
         var accReduce311 = 0
         var accCrit311 = 0
         var accSpecial311 = 0
+        var assignedZone312 = -1 // -1自由,0-3指定區,跟Android assignedZone
+        var zoneTarget312 = -1
+        var zoneSince312 = 0.0
+        var skillName312 = ""
+        var skillNameLeft312 = 0.0
         var maxEnergy304: Int { 100 + (lv / 10) * 20 }
         var expNeed304: Int { lv * 50 }
         var effMaxHp309: Double {
@@ -379,6 +384,17 @@ struct TownView: View {
         var ttl: Double
         var crit: Bool
     }
+    private struct SkillFx312: Identifiable {
+        let id: Int
+        var kind: Int // 0投射1範圍2扇形3治療4增益5召喚6標記7斬擊8音波9影子10暴擊11嘲諷12藤蔓13詛咒14連線
+        var x: Double; var y: Double
+        var tx: Double; var ty: Double
+        var radius: Double
+        var ttl: Double; var maxTtl: Double
+        var color: Int
+        var symbol: String
+        var owner: Int
+    }
     private struct Gear311: Codable, Identifiable {
         var id: Int
         var kind: Int // 0武器1防具
@@ -419,6 +435,8 @@ struct TownView: View {
         var armorHp311: Int? = nil
         var armorReduce311: Int? = nil
         var acc311: [Int]? = nil
+        var id312: Int? = nil
+        var assignedZone312: Int? = nil
     }
     private struct TownSave304: Codable {
         var heroes: [HeroSave304]
@@ -447,6 +465,9 @@ struct TownView: View {
         var accs311: [Acc311]? = nil
         var frag311: [Int]? = nil
         var nextGearId311: Int? = nil
+        var autoDismiss312: Int? = nil
+        var sPickTickets312: Int? = nil
+        var nextHeroId312: Int? = nil
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
@@ -648,6 +669,18 @@ struct TownView: View {
     @State private var washStrong311 = true
     @State private var washPending311: Gear311? = nil
     @State private var rebirthConfirm311 = -1
+    @State private var showHeroManage312 = false
+    @State private var heroSort312 = 0 // 0等級1品級2職業3轉生(波波自選,Android勇者頁冇排序)
+    @State private var heroFilterJob312 = -1
+    @State private var dismissStage312 = 0
+    @State private var dismissMsg312 = ""
+    @State private var autoDismiss312 = -1 // Android門檻:-1關0=S以下1=A以下2=B以下
+    @State private var sPickTickets312 = 0
+    @State private var showSPick312 = false
+    @State private var sPickJob312 = -1
+    @State private var nextHeroId312 = 5
+    @State private var fx312: [SkillFx312] = []
+    @State private var nextFxId312 = 0
     @State private var tickCount289 = 0
     @State private var timer289: Timer? = nil
 
@@ -727,7 +760,15 @@ struct TownView: View {
                         ForEach(heroes) { hero in
                             VStack(spacing: 1) {
                                 hpBar286(frac: hero.hp / hero.maxHp, color: .green)
-                                Text("Lv\(hero.lv)").font(.system(size: 9).bold())
+                                if hero.skillNameLeft312 > 0
+                                    && !hero.skillName312.isEmpty {
+                                    Text(hero.skillName312)
+                                        .font(.system(size: 11).bold())
+                                        .foregroundColor(.red)
+                                        .shadow(color: .white, radius: 1)
+                                        .shadow(color: .black, radius: 2)
+                                }
+                                Text("Lv\(hero.lv)\(passiveBadge312(hero))").font(.system(size: 9).bold())
                                     .foregroundColor(.white)
                                     .shadow(color: .black, radius: 2)
                                 Image(heroImage309(hero.job305))
@@ -741,7 +782,14 @@ struct TownView: View {
                                           ? sin(Double(tickCount289) * 0.9
                                                 + Double(hero.id) * 1.7) * 0.004
                                           : 0)) * h)
-                            .onTapGesture { selectedHero304 = hero.id }
+                            .onTapGesture {
+                                selectedHero304 = hero.id
+                                dismissStage312 = 0
+                                dismissMsg312 = ""
+                            }
+                        }
+                        ForEach(fx312) { fx in
+                            skillFxView312(fx, w: w, h: h)
                         }
                         ForEach(floats305) { f in
                             Text(f.text)
@@ -837,6 +885,9 @@ struct TownView: View {
                            let hero = heroes.first(where: { $0.id == sel }) {
                             heroPanel304(hero)
                         }
+                        if showHeroManage312 {
+                            heroManagePanel312
+                        }
                     }
                 }
             ZStack {
@@ -904,9 +955,42 @@ struct TownView: View {
         lastLog304 = recruitMsg309
         save304()
     }
+    private func freeZoneCount312(_ z: Int, exceptId: Int = -1) -> Int {
+        heroes.filter { $0.id != exceptId && $0.assignedZone312 < 0
+            && $0.zone308 == z }.count
+    }
+    private func makeHero312(job: Int, grade: Int) -> Hero304 {
+        let base = Self.jobBase305[job]
+        let mul = Self.gradeMul309[grade]
+        let newId = nextHeroId312
+        nextHeroId312 += 1 // 解僱/自動解僱都唔重用id,避免舊引用撞號
+        // 自由勇者去最少自由人數而且未滿10人嘅區,跟Android每區上限10
+        var zone = 0
+        var best = Int.max
+        for z in [0, 1, 3, 2] {
+            let c = freeZoneCount312(z)
+            if c < 10 && c < best { best = c; zone = z }
+        }
+        let r = Self.zoneRect308[zone]
+        var hero = Hero304(
+            id: newId,
+            x: (r.0 + r.2) / 2, y: (r.1 + r.3) / 2,
+            hp: Double(Int((Double(base.1) * mul).rounded())),
+            maxHp: Double(Int((Double(base.1) * mul).rounded())),
+            atk: Int((Double(base.0) * mul).rounded()),
+            def: Int((Double(base.2) * mul).rounded()),
+            lv: 1, exp: 0, energy: 100, potions: 5)
+        hero.job305 = job
+        hero.grade309 = grade
+        hero.zone308 = zone
+        hero.zoneTarget312 = zone
+        hero.zoneSince312 = Date().timeIntervalSince1970
+        hero.gold307 = 40 + Int.random(in: 0...60)
+        return hero
+    }
     private func recruit309(useTicket: Bool) {
         guard heroes.count < heroCap309() else {
-            recruitMsg309 = "城鎮住滿喇（\(heroes.count)/\(heroCap309())），請先升級客房（每5級上限+1）"
+            recruitMsg309 = "城鎮住滿喇（\(heroes.count)/\(heroCap309())），請先解僱一位勇者，或者升級客房（每5級上限+1）"
             return
         }
         if useTicket {
@@ -931,26 +1015,40 @@ struct TownView: View {
             : roll < 65 ? 3 : 4
         pity309 = grade == 0 ? 0 : nth
         let job = Int.random(in: 0..<12)
-        let base = Self.jobBase305[job]
-        let mul = Self.gradeMul309[grade]
-        let newId = (heroes.map { $0.id }.max() ?? -1) + 1
-        let zone = heroes.count % 4
-        let r = Self.zoneRect308[zone]
-        var hero = Hero304(
-            id: newId,
-            x: (r.0 + r.2) / 2, y: (r.1 + r.3) / 2,
-            hp: Double(Int((Double(base.1) * mul).rounded())),
-            maxHp: Double(Int((Double(base.1) * mul).rounded())),
-            atk: Int((Double(base.0) * mul).rounded()),
-            def: Int((Double(base.2) * mul).rounded()),
-            lv: 1, exp: 0, energy: 100, potions: 5)
-        hero.job305 = job
-        hero.grade309 = grade
-        hero.zone308 = zone
-        hero.gold307 = 40 + Int.random(in: 0...60)
+        let hero = makeHero312(job: job, grade: grade)
+        // Android自動解僱:門檻以下即刻離開,帶走裝備藥水金錢,費用照扣
+        if autoDismiss312 >= 0 && grade > autoDismiss312 {
+            recruitMsg309 = "👋 抽到 \(Self.gradeNames309[grade])級 \(Self.jobNames305[job])「勇者\(hero.id + 1)」，已按自動解僱設定即刻解僱，帶走自己嘅裝備、藥水同\(hero.gold307)DaY幣離開，召喚費用照扣（保底計數\(pity309)）"
+            lastLog304 = recruitMsg309
+            save304()
+            return
+        }
         heroes.append(hero)
-        recruitMsg309 = "🎉 抽到 \(Self.gradeNames309[grade])級 \(Self.jobNames305[job])「勇者\(newId + 1)」加入村莊！（保底計數\(pity309)）"
+        recruitMsg309 = "🎉 抽到 \(Self.gradeNames309[grade])級 \(Self.jobNames305[job])「勇者\(hero.id + 1)」加入村莊！（保底計數\(pity309)）"
         lastLog304 = recruitMsg309
+        save304()
+    }
+    private func useSPick312() {
+        guard sPickJob312 >= 0 else {
+            recruitMsg309 = "未揀職業，冇扣S級自選劵"
+            return
+        }
+        guard heroes.count < heroCap309() else {
+            recruitMsg309 = "城鎮住滿喇（\(heroes.count)/\(heroCap309())），冇扣S級自選劵"
+            return
+        }
+        guard sPickTickets312 > 0 else {
+            recruitMsg309 = "冇S級勇者自選劵"
+            showSPick312 = false
+            return
+        }
+        sPickTickets312 -= 1
+        let hero = makeHero312(job: sPickJob312, grade: 0)
+        heroes.append(hero)
+        recruitMsg309 = "🎫 用S級自選劵召喚S級 \(Self.jobNames305[hero.job305])「勇者\(hero.id + 1)」，佢加入咗村莊！（唔入保底，現有劵\(sPickTickets312)張）"
+        lastLog304 = recruitMsg309
+        showSPick312 = false
+        sPickJob312 = -1
         save304()
     }
     private func upgradeGuest5_309() {
@@ -979,6 +1077,7 @@ struct TownView: View {
         save304()
     }
     private var recruitPanel309: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("🎲 招募勇者").font(.headline)
@@ -995,6 +1094,65 @@ struct TownView: View {
                 Button("💎 200召喚一名") { recruit309(useTicket: false) }
             }
             .font(.caption.bold()).buttonStyle(.bordered)
+            Button("👥 勇者管理（名單/排序/指定區域/解僱）") {
+                showHeroManage312 = true
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            Text("自動解僱（召喚後即時）").font(.subheadline.bold())
+            ForEach(0..<3, id: \.self) { i in
+                Button("\(autoDismiss312 == i ? "☑" : "☐") \(["S以下自動解僱（A/B/C/D）", "A以下自動解僱（B/C/D）", "B以下自動解僱（C/D）"][i])") {
+                    autoDismiss312 = autoDismiss312 == i ? -1 : i
+                    recruitMsg309 = autoDismiss312 < 0
+                        ? "自動解僱已關閉"
+                        : "已開\(["S以下自動解僱（A/B/C/D）", "A以下自動解僱（B/C/D）", "B以下自動解僱（C/D）"][i])，設定會存檔"
+                    save304()
+                }
+                .font(.caption.bold())
+                .foregroundColor(autoDismiss312 == i ? .yellow : .white)
+            }
+            Text("⚠️ 自動解僱嘅新勇者會即刻離開，帶走自己嘅裝備、藥水同金錢，唔可以復原；召喚費用照扣。設定會存檔（Android係關頁重置，今批按要求改存檔）。")
+                .font(.caption2).foregroundColor(.secondary)
+            Text("🎫 S級勇者自選劵 x\(sPickTickets312)（自選S級職業，唔入保底；劵來源/碎片兌換未移植，冇劵唔會自己出現）")
+                .font(.caption)
+            if sPickTickets312 > 0 {
+                Button(showSPick312 ? "🎫 收起自選職業" : "🎫 使用S級自選劵") {
+                    showSPick312.toggle()
+                }
+                .font(.caption.bold()).buttonStyle(.bordered)
+                if showSPick312 {
+                    Text("揀一位S級勇者職業：").font(.caption.bold())
+                    ForEach(0..<4, id: \.self) { row in
+                        HStack(spacing: 4) {
+                            ForEach(0..<3, id: \.self) { col in
+                                let job = row * 3 + col
+                                Button("\(Self.jobNames305[job])") {
+                                    sPickJob312 = job
+                                }
+                                .font(.caption.bold())
+                                .padding(.horizontal, 6).padding(.vertical, 4)
+                                .background(sPickJob312 == job
+                                    ? Color.purple.opacity(0.85)
+                                    : Color.gray.opacity(0.5))
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
+                            }
+                        }
+                    }
+                    HStack {
+                        Button("取消") {
+                            showSPick312 = false
+                            sPickJob312 = -1
+                        }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                        Spacer()
+                        Button("確定") { useSPick312() }
+                            .font(.caption.bold())
+                            .padding(.horizontal, 14).padding(.vertical, 6)
+                            .background(Color.red.opacity(0.85))
+                            .foregroundColor(.white).clipShape(Capsule())
+                    }
+                }
+            }
             Button(guestCost309() < 0 ? "🏠 客房已滿級"
                 : "🏠 \(guestLv309 == 0 ? "重建" : "升級")客房（\(guestCost309())DaY幣）") {
                 upgradeGuest309()
@@ -1015,7 +1173,8 @@ struct TownView: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: 330)
+        }
+        .frame(maxWidth: 340, maxHeight: 560)
         .background(Color.black.opacity(0.8))
         .foregroundColor(.white)
         .clipShape(RoundedRectangle(cornerRadius: 16))
@@ -1906,6 +2065,278 @@ struct TownView: View {
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
+
+    private func heroStatus312(_ hero: Hero304) -> String {
+        if hero.state304 == "adv310" { return "⚔️ 冒險團出發中" }
+        if advSel310.contains(hero.id) { return "⚔️ 冒險團預約揀選中" }
+        return stateText304(hero)
+    }
+    private func assignedText312(_ hero: Hero304) -> String {
+        hero.assignedZone312 >= 0
+            ? "📌 指定\(Self.zoneNames308[hero.assignedZone312])"
+            : "自由（而家\(Self.zoneNames308[hero.zone308])）"
+    }
+    private var sortedHeroes312: [Hero304] {
+        let list = heroes.filter {
+            heroFilterJob312 < 0 || $0.job305 == heroFilterJob312
+        }
+        switch heroSort312 {
+        case 1:
+            return list.sorted {
+                $0.grade309 != $1.grade309
+                    ? $0.grade309 < $1.grade309 : $0.lv > $1.lv
+            }
+        case 2:
+            return list.sorted {
+                $0.job305 != $1.job305
+                    ? $0.job305 < $1.job305 : $0.lv > $1.lv
+            }
+        case 3:
+            return list.sorted {
+                $0.rebirth311 != $1.rebirth311
+                    ? $0.rebirth311 > $1.rebirth311 : $0.lv > $1.lv
+            }
+        default:
+            return list.sorted {
+                $0.lv != $1.lv ? $0.lv > $1.lv
+                    : $0.grade309 < $1.grade309
+            }
+        }
+    }
+    private var heroManagePanel312: some View {
+        ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("👥 勇者管理（\(heroes.count)/\(heroCap309())）")
+                    .font(.headline)
+                Spacer()
+                Button("✕") { showHeroManage312 = false }
+            }
+            Text("撳一位勇者入詳細頁睇技能、指定區域或者解僱。排序/篩選係波波自選（Android勇者頁冇排序）。")
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 4) {
+                ForEach(0..<4, id: \.self) { i in
+                    Button(["等級", "品級", "職業", "轉生"][i]) {
+                        heroSort312 = i
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(heroSort312 == i
+                        ? Color.purple.opacity(0.85)
+                        : Color.gray.opacity(0.5))
+                    .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    Button("全部職業") { heroFilterJob312 = -1 }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(heroFilterJob312 < 0
+                            ? Color.purple.opacity(0.85)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                    ForEach(0..<12, id: \.self) { job in
+                        Button(Self.jobNames305[job]) {
+                            heroFilterJob312 = job
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(heroFilterJob312 == job
+                            ? Color.purple.opacity(0.85)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                    }
+                }
+            }
+            if sortedHeroes312.isEmpty {
+                Text("呢個職業暫時冇勇者").font(.caption)
+                    .foregroundColor(.yellow)
+            }
+            ForEach(sortedHeroes312) { hero in
+                Button {
+                    selectedHero304 = hero.id
+                    dismissStage312 = 0
+                    dismissMsg312 = ""
+                    showHeroManage312 = false
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(heroImage309(hero.job305))
+                            .resizable().scaledToFit()
+                            .frame(width: 48, height: 48)
+                            .opacity(hero.state304 == "adv310"
+                                ? 0.35 : 1)
+                            .overlay(
+                                Text(hero.state304 == "adv310"
+                                    ? "冒險團" : "")
+                                    .font(.caption2.bold())
+                                    .foregroundColor(.red)
+                                    .padding(.horizontal, 3)
+                                    .background(Color.white.opacity(
+                                        hero.state304 == "adv310"
+                                            ? 0.8 : 0))
+                                    .rotationEffect(.degrees(-30)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("勇者\(hero.id + 1)　\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305])　Lv\(hero.lv)\(hero.rebirth311 > 0 ? " \(hero.rebirth311)轉⭐" : "")")
+                                .font(.subheadline.bold())
+                            Text("\(heroStatus312(hero))・\(assignedText312(hero))")
+                                .font(.caption)
+                            Text("❤️\(Int(hero.hp))/\(Int(hero.effMaxHp309))　⚔️\(hero.effAtk305)　🛡️\(hero.effDef306)　🪙\(hero.gold307)")
+                                .font(.caption)
+                            Text("武器：\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")　防具：\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")　飾物：\(hero.accKind311 >= 0 ? Self.accNames311[hero.accTier311][hero.accKind311] : "冇")")
+                                .font(.caption2)
+                            if let names = Self.skillNames305[hero.job305] {
+                                Text("技能：" + (0..<4).map {
+                                    "\(names[$0]) Lv\(hero.skillLvs305[$0])"
+                                }.joined(separator: "、"))
+                                    .font(.caption2)
+                                    .foregroundColor(.white.opacity(0.85))
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(8)
+                    .background(Color.white.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.white)
+            }
+            HStack {
+                Spacer()
+                Button("關閉") { showHeroManage312 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        }
+        .frame(maxWidth: 350, maxHeight: 560)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private func assignZone312(heroId: Int, zone: Int) {
+        guard let hi = heroes.firstIndex(where: { $0.id == heroId })
+        else { return }
+        guard heroes[hi].state304 != "adv310" else {
+            dismissMsg312 = "勇者喺公會冒險團，返村先改得指定區域"
+            return
+        }
+        heroes[hi].assignedZone312 = zone
+        if zone >= 0 {
+            heroes[hi].zone308 = zone
+            heroes[hi].zoneTarget312 = zone
+        } else if freeZoneCount312(heroes[hi].zone308,
+                                   exceptId: heroId) >= 10 {
+            // 自由每區上限10:原區已滿就去最少人自由區
+            var bestZone = heroes[hi].zone308
+            var best = Int.max
+            for z in 0..<4 {
+                let c = freeZoneCount312(z, exceptId: heroId)
+                if c < best { best = c; bestZone = z }
+            }
+            heroes[hi].zone308 = bestZone
+            heroes[hi].zoneTarget312 = bestZone
+        } else {
+            heroes[hi].zoneTarget312 = heroes[hi].zone308
+        }
+        heroes[hi].zoneSince312 = Date().timeIntervalSince1970
+        heroes[hi].chaseId308 = -1
+        heroes[hi].chaseTime308 = 0
+        for mi in mons.indices
+        where mons[mi].aggroHero308 == hi
+            || mons[mi].tauntHero306 == hi {
+            mons[mi].aggroHero308 = -1
+            mons[mi].tauntHero306 = -1
+            mons[mi].tauntLeft306 = 0
+        }
+        lastLog304 = zone >= 0
+            ? "📌 指定「勇者\(heroId + 1)」去\(Self.zoneNames308[zone])打野怪。"
+            : "📌 「勇者\(heroId + 1)」改返自由，唔指定區域。"
+        dismissMsg312 = lastLog304
+        save304()
+    }
+    private func dismissHero312(heroId: Int) {
+        guard let hi = heroes.firstIndex(where: { $0.id == heroId })
+        else { return }
+        let hero = heroes[hi]
+        guard heroes.count > 1 else {
+            dismissMsg312 = "至少保留1隻勇者，唔可以解僱到0隻"
+            dismissStage312 = 0
+            return
+        }
+        guard hero.state304 != "adv310" else {
+            dismissMsg312 = "勇者喺公會冒險團出發中，返村領獎先解僱得"
+            dismissStage312 = 0
+            return
+        }
+        guard !advSel310.contains(heroId) else {
+            dismissMsg312 = "勇者已喺冒險團預約揀選入面，先去公會冒險頁取消揀選先解僱得"
+            dismissStage312 = 0
+            return
+        }
+        guard !mons.contains(where: { $0.bossKind309 == 2 }) else {
+            dismissMsg312 = "公會Boss進行中，完咗先解僱，避免輸出結算錯位"
+            dismissStage312 = 0
+            return
+        }
+        // 清走/重排所有用勇者index嘅引用,避免解僱後指向第二隻
+        minions309.removeAll { $0.owner309 == hi }
+        for mi in minions309.indices where minions309[mi].owner309 > hi {
+            minions309[mi].owner309 -= 1
+        }
+        for mi in mons.indices {
+            if mons[mi].aggroHero308 == hi {
+                mons[mi].aggroHero308 = -1
+            } else if mons[mi].aggroHero308 > hi {
+                mons[mi].aggroHero308 -= 1
+            }
+            if mons[mi].tauntHero306 == hi {
+                mons[mi].tauntHero306 = -1
+                mons[mi].tauntLeft306 = 0
+            } else if mons[mi].tauntHero306 > hi {
+                mons[mi].tauntHero306 -= 1
+            }
+            if mons[mi].bleedSrc305 == hi {
+                mons[mi].bleedSrc305 = -1
+                mons[mi].bleedLeft305 = 0
+            } else if mons[mi].bleedSrc305 > hi {
+                mons[mi].bleedSrc305 -= 1
+            }
+            if mons[mi].poisonSrc309 == hi {
+                mons[mi].poisonSrc309 = -1
+                mons[mi].poisonLeft309 = 0
+                mons[mi].poisonStacks309 = 0
+            } else if mons[mi].poisonSrc309 > hi {
+                mons[mi].poisonSrc309 -= 1
+            }
+            if mons[mi].soulSrc309 == hi {
+                mons[mi].soulSrc309 = -1
+                mons[mi].soulLeft309 = 0
+            } else if mons[mi].soulSrc309 > hi {
+                mons[mi].soulSrc309 -= 1
+            }
+        }
+        var remappedDmg: [Int: Int] = [:]
+        for (k, v) in guildBossDmg310 where k != hi {
+            remappedDmg[k > hi ? k - 1 : k] = v
+        }
+        guildBossDmg310 = remappedDmg
+        heroes.remove(at: hi)
+        selectedHero304 = nil
+        if shopHero307 == heroId {
+            shopHero307 = heroes.first?.id ?? 0
+        }
+        rebirthConfirm311 = -1
+        dismissStage312 = 0
+        lastLog304 = "👋 村長解僱咗 \(Self.gradeNames309[hero.grade309])級 \(Self.jobNames305[hero.job305])「勇者\(hero.id + 1)」（Lv\(hero.lv)），佢帶走裝備、飾物、藥水同\(hero.gold307)DaY幣離開咗村莊。"
+        dismissMsg312 = lastLog304
+        save304()
+    }
+
     private func heroPanel304(_ hero: Hero304) -> some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 6) {
@@ -1915,11 +2346,14 @@ struct TownView: View {
                 VStack(alignment: .leading) {
                     Text("勇者\(hero.id + 1)　\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305])　Lv\(hero.lv)\(hero.rebirth311 > 0 ? " \(hero.rebirth311)轉⭐" : "")")
                         .font(.headline)
-                    Text("\(stateText304(hero))・\(Self.zoneNames308[hero.zone308])").font(.caption)
+                    Text("\(heroStatus312(hero))・\(assignedText312(hero))").font(.caption)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                Button("✕") { selectedHero304 = nil }
+                Button("✕") {
+                    selectedHero304 = nil
+                    dismissStage312 = 0
+                }
             }
             Text("⚔️ 攻擊 \(hero.effAtk305)\(hero.buffLeft305 > 0 ? "（Buff+\(hero.buffPct305)% 剩\(Int(hero.buffLeft305))秒）" : "")　🛡️ 防禦 \(hero.effDef306)")
             Text("❤️ 血量 \(Int(hero.hp))/\(Int(hero.effMaxHp309))")
@@ -1937,6 +2371,92 @@ struct TownView: View {
             Text("⚔️ 武器：\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")（攻擊+\(hero.weaponBonus307)\(hero.weaponCrit311 > 0 ? " 暴擊+\(hero.weaponCrit311)%" : "")）　🛡️ 防具：\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")（防禦+\(hero.armorBonus307)\(hero.armorHp311 > 0 ? " 血+\(hero.armorHp311)" : "")\(hero.armorReduce311 > 0 ? " 減傷+\(hero.armorReduce311)%" : "")）")
             Text("💎 飾物：\(hero.accKind311 >= 0 ? Self.accNames311[hero.accTier311][hero.accKind311] : "冇")\(hero.accKind311 >= 0 ? "（攻+\(hero.accAtk311) 防+\(hero.accDef311) 血+\(hero.accHp311) 減傷+\(hero.accReduce311)% 暴擊+\(hero.accCrit311)%\(hero.accSpecial311 > 0 ? " 之心增傷+\(hero.accSpecial311)%" : "")）" : "，Boss掉落，鍛造頁裝備")")
                 .font(.caption)
+            Button("👥 勇者管理（名單/排序/篩選）") {
+                showHeroManage312 = true
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            Divider().background(Color.white.opacity(0.4))
+            Text("📌 指定打野怪區域：\(assignedText312(hero))")
+                .font(.subheadline.bold())
+            Text("自由勇者每區上限10人，入區最少5分鐘先再平衡轉區；指定勇者唔受上限影響，只打指定區普通怪。Boss/怪獸群召集優先過指定區。")
+                .font(.caption2).foregroundColor(.secondary)
+            HStack(spacing: 4) {
+                Button("\(hero.assignedZone312 < 0 ? "☑" : "☐") 自由") {
+                    assignZone312(heroId: hero.id, zone: -1)
+                }
+                .font(.caption.bold())
+                .padding(.horizontal, 7).padding(.vertical, 4)
+                .background(hero.assignedZone312 < 0
+                    ? Color.green.opacity(0.75)
+                    : Color.gray.opacity(0.5))
+                .foregroundColor(.white).clipShape(Capsule())
+                ForEach(0..<4, id: \.self) { z in
+                    Button("\(hero.assignedZone312 == z ? "☑" : "☐") \(["森林", "荒地", "火山", "冰雪"][z])") {
+                        assignZone312(heroId: hero.id, zone: z)
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 7).padding(.vertical, 4)
+                    .background(hero.assignedZone312 == z
+                        ? Color.green.opacity(0.75)
+                        : Color.gray.opacity(0.5))
+                    .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            Text((0..<4).map { z in
+                "\(Self.zoneNames308[z]) 自由\(freeZoneCount312(z))/10・指定\(heroes.filter { $0.assignedZone312 == z }.count)"
+            }.joined(separator: "　"))
+                .font(.caption2).foregroundColor(.secondary)
+            Divider().background(Color.white.opacity(0.4))
+            if !dismissMsg312.isEmpty {
+                Text(dismissMsg312).font(.caption)
+                    .foregroundColor(.yellow)
+            }
+            if dismissStage312 == 0 {
+                Button("👋 解僱勇者") {
+                    if heroes.count <= 1 {
+                        dismissMsg312 = "至少保留1隻勇者，唔可以解僱到0隻"
+                    } else if hero.state304 == "adv310" {
+                        dismissMsg312 = "勇者喺公會冒險團出發中，返村領獎先解僱得"
+                    } else if advSel310.contains(hero.id) {
+                        dismissMsg312 = "勇者已喺冒險團預約揀選入面，先去公會冒險頁取消揀選先解僱得"
+                    } else {
+                        dismissStage312 = 1
+                        dismissMsg312 = ""
+                    }
+                }
+                .font(.caption.bold())
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Color.red.opacity(0.75))
+                .foregroundColor(.white).clipShape(Capsule())
+            } else if dismissStage312 == 1 {
+                Text("👋 解僱「勇者\(hero.id + 1)」？\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305]) Lv\(hero.lv)會帶走自己嘅裝備、飾物、藥水、掉落物同\(hero.gold307)DaY幣。解僱之後唔可以復原，村莊會多返一個位抽新勇者。（iOS未有行去召喚陣/靈魂預約，確認後即時離開）")
+                    .font(.caption).foregroundColor(.yellow)
+                HStack {
+                    Button("取消") { dismissStage312 = 0 }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                    Spacer()
+                    Button("繼續解僱") { dismissStage312 = 2 }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 14).padding(.vertical, 6)
+                        .background(Color.red.opacity(0.85))
+                        .foregroundColor(.white).clipShape(Capsule())
+                }
+            } else {
+                Text("真係解僱「勇者\(hero.id + 1)」？撳「真係解僱」之後即刻離開，冇得返轉頭。")
+                    .font(.caption.bold()).foregroundColor(.red)
+                HStack {
+                    Button("取消") { dismissStage312 = 0 }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                    Spacer()
+                    Button("真係解僱") {
+                        dismissHero312(heroId: hero.id)
+                    }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.9))
+                    .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
             if hero.lv >= 99 && hero.rebirth311 < 3 {
                 if hero.exp >= 99 * 50 {
                     Button(rebirthConfirm311 == hero.id
@@ -2062,6 +2582,7 @@ struct TownView: View {
 
     private func stateText304(_ hero: Hero304) -> String {
         switch hero.state304 {
+        case "adv310": return "冒險團出發中"
         case "toInn": return "返緊旅館"
         case "rest": return "旅館休息緊💤"
         default: return "打怪緊"
@@ -2112,7 +2633,9 @@ struct TownView: View {
                             acc311: [$0.accKind311, $0.accTier311,
                                      $0.accAtk311, $0.accDef311,
                                      $0.accHp311, $0.accReduce311,
-                                     $0.accCrit311, $0.accSpecial311])
+                                     $0.accCrit311, $0.accSpecial311],
+                            id312: $0.id,
+                            assignedZone312: $0.assignedZone312)
             },
             coins: coins304, mats: mats304, kills: kills286,
             shopLv307: shopLv307, buildLv307: buildLv307,
@@ -2132,7 +2655,10 @@ struct TownView: View {
             guildBossDaily310: guildBossDaily310,
             guildNotice310: guildNotice310,
             gear311: gear311, accs311: accs311,
-            frag311: frag311, nextGearId311: nextGearId311)
+            frag311: frag311, nextGearId311: nextGearId311,
+            autoDismiss312: autoDismiss312,
+            sPickTickets312: sPickTickets312,
+            nextHeroId312: nextHeroId312)
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "town304_save_v1")
         }
@@ -2183,23 +2709,34 @@ struct TownView: View {
         if let v = save.frag311, v.count == 7 {
             frag311 = v.map { max(0, $0) }
         }
+        autoDismiss312 = min(2, max(-1, save.autoDismiss312 ?? -1))
+        sPickTickets312 = max(0, save.sPickTickets312 ?? 0)
         nextGearId311 = max(save.nextGearId311 ?? 0,
             (gear311.map { $0.id }.max() ?? -1) + 1,
             (accs311.map { $0.id }.max() ?? -1) + 1)
-        restoreAdv310()
-        // v309招募勇者:存檔多過5位要補返入隊,唔洗進度
-        while heroes.count < save.heroes.count {
-            let i = heroes.count
-            let job = save.heroes[i].job305 ?? 0
-            let base = Self.jobBase305[min(11, max(0, job))]
-            var h = Hero304(id: i, x: 0.5, y: 0.5,
-                            hp: Double(base.1), maxHp: Double(base.1),
-                            atk: base.0, def: base.2, lv: 1, exp: 0,
-                            energy: 100, potions: 5)
-            h.job305 = min(11, max(0, job))
-            h.zone308 = i % 4
-            heroes.append(h)
+        // v312:跟存檔重建勇者名單同穩定id,解僱後唔會
+        // 因為重新編號令冒險團/商店引用指向第二隻
+        if !save.heroes.isEmpty {
+            heroes = save.heroes.enumerated().map { i, hs in
+                let job = min(11, max(0, hs.job305 ?? min(i, 11)))
+                let base = Self.jobBase305[job]
+                let zone = min(3, max(0, hs.zone308 ?? (i % 4)))
+                let r = Self.zoneRect308[zone]
+                var h = Hero304(
+                    id: hs.id312 ?? i,
+                    x: (r.0 + r.2) / 2, y: (r.1 + r.3) / 2,
+                    hp: Double(base.1), maxHp: Double(base.1),
+                    atk: base.0, def: base.2, lv: 1, exp: 0,
+                    energy: 100, potions: 5)
+                h.job305 = job
+                h.zone308 = zone
+                h.zoneTarget312 = zone
+                h.zoneSince312 = Date().timeIntervalSince1970
+                return h
+            }
         }
+        nextHeroId312 = max(save.nextHeroId312 ?? 0,
+                            (heroes.map { $0.id }.max() ?? -1) + 1, 5)
         if save.mats.count == 7 {
             mats304 = save.mats.map { max(0, $0) }
         }
@@ -2259,7 +2796,17 @@ struct TownView: View {
             heroes[i].armorBonus307 = heroes[i].armorIdx307 >= 0
                 ? max(0, s.armorBonus307 ?? 0) : 0
             heroes[i].grade309 = min(4, max(0, s.grade309 ?? 4))
+            heroes[i].assignedZone312 = min(
+                3, max(-1, s.assignedZone312 ?? -1))
+            if heroes[i].assignedZone312 >= 0 {
+                heroes[i].zone308 = heroes[i].assignedZone312
+                heroes[i].zoneTarget312 = heroes[i].assignedZone312
+            }
         }
+        if !heroes.contains(where: { $0.id == shopHero307 }) {
+            shopHero307 = heroes.first?.id ?? 0
+        }
+        restoreAdv310()
     }
 
     private func monImage308(_ m: Mon286) -> String {
@@ -2489,6 +3036,9 @@ struct TownView: View {
             mons[mi].poisonTick309 = 1
         }
         mons[mi].poisonSrc309 = hi
+        spawnFx312(kind: 6, x: mons[mi].x, y: mons[mi].y,
+                   tx: mons[mi].x, ty: mons[mi].y, ttl: 0.8,
+                   color: 4, symbol: "☠️", owner: hi)
     }
     private func addFloat305(x: Double, y: Double, text: String,
                              crit: Bool = false) {
@@ -2496,6 +3046,11 @@ struct TownView: View {
                                   text: text, ttl: 1.0, crit: crit))
         nextFloatId305 += 1
         if floats305.count > 24 { floats305.removeFirst() }
+        if crit {
+            spawnFx312(kind: 10, x: x, y: y + 0.06, tx: x,
+                       ty: y + 0.06, radius: 0.035, ttl: 0.5,
+                       color: 2)
+        }
     }
     // 打怪扣血+擊殺獎勵,回傳怪死咗未
     private func damageMon305(hi: Int, monId: Int, dmg: Int,
@@ -2530,6 +3085,421 @@ struct TownView: View {
             return true
         }
         return false
+    }
+
+    // v312技能特效(顯示層):形狀/顏色/半徑跟Android方向,
+    // iOS冇Android sprite sheet,用SwiftUI形狀近似,唔改判定。
+    // 同屏上限跟Android:Boss戰10,平時20;連射每主人最多2個。
+    private func passiveBadge312(_ hero: Hero304) -> String {
+        switch hero.job305 {
+        case 1: return hero.skillLvs305[2] > 0 ? " 🛡️" : ""
+        case 2: return hero.skillLvs305[0] > 0 ? " 🏹" : ""
+        case 5: return (hero.skillLvs305[0] > 0 ? " 🌑" : "")
+            + (hero.skillLvs305[1] > 0 ? " ☠️" : "")
+        case 6: return hero.skillLvs305[1] > 0 ? " 🛡️" : ""
+        case 9: return hero.skillLvs305[1] > 0
+            ? " 🔔\(hero.monkStacks309)" : ""
+        case 10: return hero.skillLvs305[2] > 0 ? " ⚙️" : ""
+        default: return ""
+        }
+    }
+    private func spawnFx312(kind: Int, x: Double, y: Double,
+                            tx: Double, ty: Double,
+                            radius: Double = 0.035,
+                            ttl: Double = 0.65, color: Int = 0,
+                            symbol: String = "", owner: Int = -1) {
+        if kind == 0 && symbol == "連射" {
+            let mine = fx312.filter {
+                $0.owner == owner && $0.symbol == "連射"
+            }
+            if mine.count >= 2, let old = mine.first {
+                fx312.removeAll { $0.id == old.id }
+            }
+        }
+        // 同位置同類標記合併刷新,避免DoT洗版
+        if kind == 6 || kind == 13 {
+            if let i = fx312.firstIndex(where: {
+                $0.kind == kind && $0.symbol == symbol
+                    && hypot($0.x - x, $0.y - y) < 0.03
+            }) {
+                fx312[i].ttl = ttl
+                fx312[i].maxTtl = ttl
+                return
+            }
+        }
+        let cap = mons.contains(where: { $0.bossKind309 >= 0 })
+            ? 10 : 20
+        if fx312.count >= cap { fx312.removeFirst() }
+        fx312.append(SkillFx312(
+            id: nextFxId312, kind: kind, x: x, y: y,
+            tx: tx, ty: ty, radius: radius, ttl: ttl,
+            maxTtl: ttl, color: color, symbol: symbol,
+            owner: owner))
+        nextFxId312 += 1
+    }
+    private func showSkill312(hi: Int, name: String,
+                              tx: Double, ty: Double) {
+        guard hi >= 0 && hi < heroes.count else { return }
+        heroes[hi].skillName312 = name
+        heroes[hi].skillNameLeft312 = 1.0 // Android頭頂紅字1秒
+        let hx = heroes[hi].x
+        let hy = heroes[hi].y
+        let lvs = heroes[hi].skillLvs305
+        func r(_ androidR: Double) -> Double { androidR / 410 }
+        switch name {
+        case "聖光守護":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 2, symbol: "shield.fill", owner: hi)
+        case "嘲諷":
+            spawnFx312(kind: 11, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(Double(45 + 5 * lvs[1])),
+                       ttl: 0.8, color: 5, owner: hi)
+        case "不滅聖盾":
+            spawnFx312(kind: 1, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(50), ttl: 0.9, color: 2,
+                       symbol: "shield.fill", owner: hi)
+        case "弱點射擊":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       color: 2, symbol: "target", owner: hi)
+        case "疾風步":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 3, symbol: "wind", owner: hi)
+        case "千箭齊發":
+            spawnFx312(kind: 1, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(50), ttl: 0.8, color: 2,
+                       symbol: "arrow.up", owner: hi)
+        case "治療術", "自然治療":
+            let cx = name == "自然治療" ? hx : tx
+            let cy = name == "自然治療" ? hy : ty
+            spawnFx312(kind: 3, x: cx, y: cy, tx: cx, ty: cy,
+                       color: 4, owner: hi)
+        case "祝福":
+            spawnFx312(kind: 1, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(15), ttl: 0.8, color: 2,
+                       symbol: "sparkles", owner: hi)
+        case "神聖復活術":
+            spawnFx312(kind: 1, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(Double(25 + 5 * lvs[3])),
+                       ttl: 0.9, color: 2, symbol: "cross.fill",
+                       owner: hi)
+        case "聖光爆發":
+            spawnFx312(kind: 10, x: tx, y: ty, tx: tx, ty: ty,
+                       radius: 0.045, color: 2, owner: hi)
+        case "魔力涌動":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 6, symbol: "wand.and.stars",
+                       owner: hi)
+        case "火球術":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       color: 5, symbol: "flame.fill", owner: hi)
+        case "冰箭術":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       color: 3, symbol: "snowflake", owner: hi)
+        case "隕石天降":
+            spawnFx312(kind: 1, x: tx, y: ty, tx: tx, ty: ty,
+                       radius: r(50), ttl: 0.9, color: 5,
+                       symbol: "flame.fill", owner: hi)
+        case "暗影絕殺", "疾影影攻擊":
+            spawnFx312(kind: 9, x: tx, y: ty, tx: tx, ty: ty,
+                       radius: 0.05, color: 6, owner: hi)
+        case "疾影":
+            spawnFx312(kind: 9, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: 0.045, color: 6, owner: hi)
+        case "橫斬", "連擊", "劍術奧義":
+            spawnFx312(kind: 7, x: hx, y: hy, tx: tx, ty: ty,
+                       color: name == "劍術奧義" ? 2 : 0,
+                       owner: hi)
+        case "怒劈":
+            spawnFx312(kind: 7, x: hx, y: hy, tx: tx, ty: ty,
+                       radius: 0.055, color: 5, owner: hi)
+        case "騎士的羈絆":
+            spawnFx312(kind: 14, x: hx, y: hy, tx: tx, ty: ty,
+                       ttl: 0.9, color: 2, symbol: "link",
+                       owner: hi)
+        case "召喚骷髏", "召喚亡靈騎士":
+            spawnFx312(kind: 5, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: 0.05, ttl: 0.9, color: 6,
+                       owner: hi)
+        case "靈魂吸取":
+            spawnFx312(kind: 0, x: tx, y: ty, tx: hx, ty: hy,
+                       ttl: 0.9, color: 6, symbol: "👻",
+                       owner: hi)
+        case "死亡詛咒":
+            spawnFx312(kind: 13, x: tx, y: ty, tx: tx, ty: ty,
+                       ttl: 0.9, color: 6, symbol: "☠️",
+                       owner: hi)
+        case "激勵之歌":
+            spawnFx312(kind: 8, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(50), ttl: 0.9, color: 2,
+                       symbol: "♪", owner: hi)
+        case "治癒旋律":
+            spawnFx312(kind: 8, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(50), ttl: 0.9, color: 4,
+                       symbol: "♫", owner: hi)
+        case "震攝音波":
+            spawnFx312(kind: 8, x: hx, y: hy, tx: tx, ty: ty,
+                       radius: 0.04, color: 6, symbol: ")))",
+                       owner: hi)
+        case "天籟之音":
+            spawnFx312(kind: 8, x: hx, y: hy, tx: hx, ty: hy,
+                       radius: r(50), ttl: 0.9, color: 6,
+                       symbol: "🎶", owner: hi)
+        case "連環拳":
+            spawnFx312(kind: 7, x: hx, y: hy, tx: tx, ty: ty,
+                       radius: 0.04, color: 5, symbol: "👊",
+                       owner: hi)
+        case "阿修羅鳳凰拳":
+            spawnFx312(kind: 1, x: tx, y: ty, tx: tx, ty: ty,
+                       radius: r(30), ttl: 0.9, color: 5,
+                       symbol: "🔥", owner: hi)
+        case "養精蓄銳":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 4, symbol: "leaf.fill", owner: hi)
+        case "金鐘罩":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 2, symbol: "bell.fill", owner: hi)
+        case "散射":
+            spawnFx312(kind: 2, x: hx, y: hy, tx: tx, ty: ty,
+                       radius: r(35), ttl: 0.7, color: 5,
+                       owner: hi)
+        case "終極炮擊":
+            spawnFx312(kind: 1, x: tx, y: ty, tx: tx, ty: ty,
+                       radius: r(50), ttl: 0.9, color: 5,
+                       symbol: "💥", owner: hi)
+        case "炮擊":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       radius: 0.045, color: 5, symbol: "💣",
+                       owner: hi)
+        case "野獸之力":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 4, symbol: "pawprint.fill",
+                       owner: hi)
+        case "藤蔓纏繞":
+            spawnFx312(kind: 12, x: tx, y: ty, tx: tx, ty: ty,
+                       ttl: 0.9, color: 4, owner: hi)
+        case "自然之怒":
+            spawnFx312(kind: 6, x: tx, y: ty, tx: tx, ty: ty,
+                       ttl: 0.9, color: 4, symbol: "🌳",
+                       owner: hi)
+        case "不屈意志":
+            spawnFx312(kind: 4, x: hx, y: hy, tx: hx, ty: hy,
+                       color: 5, symbol: "flame.fill", owner: hi)
+        case "乾坤一擲":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       color: 0, symbol: "🗡️", owner: hi)
+            spawnFx312(kind: 6, x: tx, y: ty, tx: tx, ty: ty,
+                       ttl: 0.8, color: 5, symbol: "🩸",
+                       owner: hi)
+        case "連射":
+            spawnFx312(kind: 0, x: hx, y: hy, tx: tx, ty: ty,
+                       color: 2, symbol: "連射", owner: hi)
+        default:
+            spawnFx312(kind: 10, x: tx, y: ty, tx: tx, ty: ty,
+                       color: 0, owner: hi)
+        }
+    }
+    private func fxColor312(_ i: Int) -> Color {
+        [Color.white, Color.blue, Color.yellow, Color.cyan,
+         Color.green, Color.orange, Color.purple][min(6, max(0, i))]
+    }
+    private func skillFxView312(_ fx: SkillFx312,
+                                w: CGFloat, h: CGFloat) -> some View {
+        let progress = fx.maxTtl > 0
+            ? min(1, max(0, 1 - fx.ttl / fx.maxTtl)) : 1
+        let alpha = 1 - progress * 0.75
+        let col = fxColor312(fx.color)
+        let cx = CGFloat(fx.x) * w
+        let cy = CGFloat(fx.y) * h
+        let txp = CGFloat(fx.tx) * w
+        let typ = CGFloat(fx.ty) * h
+        let rad = CGFloat(fx.radius) * w
+        return ZStack {
+            switch fx.kind {
+            case 0: // 投射:軌跡線+移動彈體,唔遮身
+                Path { path in
+                    path.move(to: CGPoint(x: cx, y: cy))
+                    path.addLine(to: CGPoint(
+                        x: cx + (txp - cx) * CGFloat(progress),
+                        y: cy + (typ - cy) * CGFloat(progress)))
+                }
+                .stroke(col.opacity(alpha), lineWidth: 2)
+                Circle().fill(col.opacity(alpha))
+                    .frame(width: 10, height: 10)
+                    .position(x: cx + (txp - cx) * CGFloat(progress),
+                              y: cy + (typ - cy) * CGFloat(progress))
+            case 1: // 範圍:真半徑圓,由70%擴到100%
+                Circle()
+                    .fill(col.opacity(0.16 * alpha))
+                    .overlay(Circle().stroke(
+                        col.opacity(alpha), lineWidth: 2))
+                    .frame(width: rad * 2 * CGFloat(0.7 + 0.3 * progress),
+                           height: rad * 2 * CGFloat(0.7 + 0.3 * progress))
+                    .position(x: cx, y: cy)
+            case 2: // 扇形90度
+                Path { path in
+                    let ang = atan2(typ - cy, txp - cx)
+                    path.move(to: CGPoint(x: cx, y: cy))
+                    path.addArc(
+                        center: CGPoint(x: cx, y: cy),
+                        radius: rad,
+                        startAngle: .radians(Double(ang) - Double.pi / 4),
+                        endAngle: .radians(Double(ang) + Double.pi / 4),
+                        clockwise: false)
+                    path.closeSubpath()
+                }
+                .fill(col.opacity(0.28 * alpha))
+                .overlay(Path { path in
+                    let ang = atan2(typ - cy, txp - cx)
+                    path.move(to: CGPoint(x: cx, y: cy))
+                    path.addArc(
+                        center: CGPoint(x: cx, y: cy),
+                        radius: rad,
+                        startAngle: .radians(Double(ang) - Double.pi / 4),
+                        endAngle: .radians(Double(ang) + Double.pi / 4),
+                        clockwise: false)
+                    path.closeSubpath()
+                }.stroke(col.opacity(alpha), lineWidth: 2))
+            case 3: // 治療:綠色十字上升
+                ForEach(0..<3, id: \.self) { i in
+                    Text("✚").font(.system(size: 15).bold())
+                        .foregroundColor(col.opacity(alpha))
+                        .position(
+                            x: cx + CGFloat(i - 1) * 14,
+                            y: cy - CGFloat(progress) * 28
+                                - CGFloat(i % 2) * 8)
+                }
+            case 4: // 增益:向上箭嘴+圖標,唔用攻擊光圈
+                ForEach(0..<3, id: \.self) { i in
+                    Text("▲").font(.system(size: 11).bold())
+                        .foregroundColor(col.opacity(alpha))
+                        .position(
+                            x: cx + CGFloat(i - 1) * 15,
+                            y: cy + 12 - CGFloat(progress) * 34)
+                }
+                if !fx.symbol.isEmpty {
+                    Image(systemName: fx.symbol)
+                        .font(.system(size: 16).bold())
+                        .foregroundColor(col.opacity(alpha))
+                        .position(x: cx, y: cy - 24
+                            - CGFloat(progress) * 10)
+                }
+            case 5: // 召喚陣:腳底橢圓+光柱線
+                Ellipse().stroke(col.opacity(alpha), lineWidth: 2)
+                    .frame(width: rad * 2, height: rad * 0.7)
+                    .position(x: cx, y: cy + 16)
+                ForEach(0..<5, id: \.self) { i in
+                    Path { path in
+                        let px = cx + CGFloat(i - 2) * rad * 0.38
+                        path.move(to: CGPoint(x: px, y: cy + 16))
+                        path.addLine(to: CGPoint(
+                            x: px, y: cy - 22 - CGFloat(progress) * 12))
+                    }
+                    .stroke(col.opacity(alpha), lineWidth: 2)
+                }
+            case 8: // 音波/音符
+                if fx.radius > 0.06 {
+                    Circle().stroke(col.opacity(alpha), lineWidth: 2)
+                        .frame(width: rad * 2 * CGFloat(0.5 + 0.5 * progress),
+                               height: rad * 2 * CGFloat(0.5 + 0.5 * progress))
+                        .position(x: cx, y: cy)
+                }
+                ForEach(0..<4, id: \.self) { i in
+                    Text(fx.symbol.isEmpty ? "♪" : fx.symbol)
+                        .font(.system(size: 15).bold())
+                        .foregroundColor(col.opacity(alpha))
+                        .position(
+                            x: cx + CGFloat(i - 1) * 16
+                                + CGFloat(progress) * CGFloat(i - 1) * 5,
+                            y: cy - 14 - CGFloat(progress) * 22
+                                - CGFloat(i % 2) * 9)
+                }
+            case 9: // 影子:暗色偏移剪影+斜斬
+                Ellipse().fill(Color.black.opacity(0.55 * alpha))
+                    .frame(width: rad * 1.1, height: rad * 1.7)
+                    .position(x: cx + 8, y: cy)
+                Path { path in
+                    path.move(to: CGPoint(x: cx - rad, y: cy + rad * 0.7))
+                    path.addLine(to: CGPoint(x: cx + rad, y: cy - rad * 0.7))
+                }
+                .stroke(col.opacity(alpha), lineWidth: 3)
+            case 11: // 嘲諷:真半徑波紋
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().stroke(col.opacity(alpha), lineWidth: 2)
+                        .frame(
+                            width: rad * 2 * CGFloat(
+                                0.35 + 0.3 * progress + Double(i) * 0.18),
+                            height: rad * 2 * CGFloat(
+                                0.35 + 0.3 * progress + Double(i) * 0.18))
+                        .position(x: cx, y: cy)
+                }
+                Text("📣").font(.system(size: 16))
+                    .opacity(alpha).position(x: cx, y: cy - 26)
+            case 12: // 藤蔓:綠色波浪豎線纏住目標
+                ForEach(0..<4, id: \.self) { i in
+                    Path { path in
+                        let px = cx + CGFloat(i - 1) * 9 - 5
+                        path.move(to: CGPoint(x: px, y: cy + 18))
+                        path.addCurve(
+                            to: CGPoint(x: px, y: cy - 20),
+                            control1: CGPoint(x: px + 10, y: cy + 6),
+                            control2: CGPoint(x: px - 10, y: cy - 8))
+                    }
+                    .stroke(col.opacity(alpha), lineWidth: 3)
+                }
+            case 14: // 羈絆連線
+                Path { path in
+                    path.move(to: CGPoint(x: cx, y: cy))
+                    path.addLine(to: CGPoint(x: txp, y: typ))
+                }
+                .stroke(col.opacity(alpha),
+                        style: StrokeStyle(lineWidth: 3,
+                                           dash: [6, 4]))
+            default: // 斬擊/標記/詛咒/暴擊星爆
+                if fx.kind == 7 {
+                    Path { path in
+                        let ang = atan2(typ - cy, txp - cx)
+                        path.addArc(
+                            center: CGPoint(x: txp, y: typ),
+                            radius: rad,
+                            startAngle: .radians(Double(ang) + 2.2),
+                            endAngle: .radians(Double(ang) + 4.1),
+                            clockwise: false)
+                    }
+                    .stroke(col.opacity(alpha), lineWidth: 4)
+                } else {
+                    Path { path in
+                        for i in 0..<8 {
+                            let ang = Double(i) * Double.pi / 4
+                            let rr = i % 2 == 0 ? rad : rad * 0.45
+                            let px = cx + CGFloat(cos(ang)) * rr
+                                * CGFloat(0.6 + 0.4 * progress)
+                            let py = cy + CGFloat(sin(ang)) * rr
+                                * CGFloat(0.6 + 0.4 * progress)
+                            if i == 0 {
+                                path.move(to: CGPoint(x: px, y: py))
+                            } else {
+                                path.addLine(to: CGPoint(x: px, y: py))
+                            }
+                        }
+                        path.closeSubpath()
+                    }
+                    .fill(col.opacity(0.75 * alpha))
+                }
+                if !fx.symbol.isEmpty && fx.symbol.count <= 2 {
+                    Text(fx.symbol).font(.system(size: 15))
+                        .opacity(alpha)
+                        .position(x: cx, y: cy - 20)
+                }
+            }
+            if (fx.kind == 1 || fx.kind == 0)
+                && !fx.symbol.isEmpty && fx.symbol.count <= 2 {
+                Text(fx.symbol).font(.system(size: 17))
+                    .opacity(alpha)
+                    .position(x: fx.kind == 0 ? txp : cx,
+                              y: (fx.kind == 0 ? typ : cy) - 18)
+            }
+        }
+        .allowsHitTesting(false)
     }
     // 出招:有技能出到回true(嗰下唔出普攻),未學永遠唔放
     private func castSkill305(hi: Int, targetId: Int) -> Bool {
@@ -2585,6 +3555,7 @@ struct TownView: View {
                     + "\(heroes[hi].holyReduce306)%維持30秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "聖光守護 +\(heal)", crit: crit)
+                showSkill312(hi: hi, name: "聖光守護", tx: tx, ty: ty)
                 return true
             }
             if lvs[1] > 0 && cds[1] <= 0 {
@@ -2605,6 +3576,7 @@ struct TownView: View {
                     + "\(n) 名敵人強制攻擊佢維持10秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "📣嘲諷")
+                showSkill312(hi: hi, name: "嘲諷", tx: tx, ty: ty)
                 return true
             }
             if lvs[3] > 0 && cds[3] <= 0
@@ -2615,6 +3587,7 @@ struct TownView: View {
                     + "\(5 + 5 * lvs[3])%維持\(35 + 5 * lvs[3])秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "🛡️不滅聖盾")
+                showSkill312(hi: hi, name: "不滅聖盾", tx: tx, ty: ty)
                 return true
             }
             return false
@@ -2627,6 +3600,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "弱點 \(dmg)", crit: true)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "弱點射擊", tx: tx, ty: ty)
                 return true
             }
             if lvs[2] > 0 && cds[2] <= 0 && heroes[hi].galeLeft306 <= 0 {
@@ -2639,6 +3613,7 @@ struct TownView: View {
                     + "\(heroes[hi].galeMovePct306)%，維持60秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "💨疾風步")
+                showSkill312(hi: hi, name: "疾風步", tx: tx, ty: ty)
                 return true
             }
             if lvs[3] > 0 && cds[3] <= 0 {
@@ -2662,6 +3637,7 @@ struct TownView: View {
                 lastLog304 = "🎯 勇者\(hi + 1) 用「千箭齊發」，半徑50範圍內"
                     + "所有目標受 \(mainDmg) 傷害"
                     + "\(killed > 0 ? "，擊殺 \(killed) 隻！" : "！")"
+                showSkill312(hi: hi, name: "千箭齊發", tx: tx, ty: ty)
                 return true
             }
             return false
@@ -2693,6 +3669,7 @@ struct TownView: View {
                         + "\(crit ? "（暴擊）" : "")，回復勇者\(qi + 1) \(heal) 生命。"
                     addFloat305(x: heroes[qi].x, y: heroes[qi].y - 0.06,
                                 text: "💚+\(heal)", crit: crit)
+                    showSkill312(hi: hi, name: "治療術", tx: heroes[qi].x, ty: heroes[qi].y)
                     return true
                 }
             }
@@ -2711,6 +3688,7 @@ struct TownView: View {
                     + "\(flat)維持\(115 + 5 * lvs[1])秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "🌟祝福")
+                showSkill312(hi: hi, name: "祝福", tx: tx, ty: ty)
                 return true
             }
             if lvs[3] > 0 && cds[3] <= 0 {
@@ -2749,6 +3727,7 @@ struct TownView: View {
                 lastLog304 = "👼 勇者\(hi + 1) 用「神聖復活術」，友方逐位回復 "
                     + "\(baseHeal) 血及10精力（實際總回復 \(totalHeal)），敵方 "
                     + "\(victims.count) 隻怪受 \(mainDmg) 傷害！"
+                showSkill312(hi: hi, name: "神聖復活術", tx: tx, ty: ty)
                 return true
             }
             if lvs[2] > 0 && cds[2] <= 0 {
@@ -2761,6 +3740,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "☀️\(dmg)", crit: crit)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "聖光爆發", tx: tx, ty: ty)
                 return true
             }
             return false
@@ -2774,6 +3754,7 @@ struct TownView: View {
                     + "\(heroes[hi].buffPct305)%，維持60秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "魔力涌動")
+                showSkill312(hi: hi, name: "魔力涌動", tx: tx, ty: ty)
                 return true
             }
             if lvs[0] > 0 && cds[0] <= 0 {
@@ -2784,6 +3765,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "火球 \(dmg)", crit: crit)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "火球術", tx: tx, ty: ty)
                 return true
             }
             if lvs[1] > 0 && cds[1] <= 0 {
@@ -2794,6 +3776,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "冰箭 \(dmg)", crit: crit)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "冰箭術", tx: tx, ty: ty)
                 return true
             }
             if lvs[3] > 0 && cds[3] <= 0 {
@@ -2818,6 +3801,7 @@ struct TownView: View {
                 lastLog304 = "☄️ 勇者\(hi + 1) 用「隕石天降」，半徑50範圍內"
                     + "所有目標受 \(mainDmg) 傷害"
                     + "\(killed > 0 ? "，擊殺 \(killed) 隻！" : "！")"
+                showSkill312(hi: hi, name: "隕石天降", tx: tx, ty: ty)
                 return true
             }
             return false
@@ -2863,6 +3847,7 @@ struct TownView: View {
                                 text: "暗影 \(dmg)", crit: true)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "暗影絕殺", tx: tx, ty: ty)
                     return true
                 }
                 return false
@@ -2877,6 +3862,7 @@ struct TownView: View {
                                 text: "橫斬 \(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "橫斬", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[2] > 0 && cds[2] <= 0 {
@@ -2891,6 +3877,7 @@ struct TownView: View {
                                 text: "怒劈 \(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "怒劈", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[3] > 0 && cds[3] <= 0
@@ -2926,6 +3913,7 @@ struct TownView: View {
                         addFloat305(x: heroes[hi].x,
                                     y: heroes[hi].y - 0.06,
                                     text: "🤝羈絆")
+                        showSkill312(hi: hi, name: "騎士的羈絆", tx: heroes[qi].x, ty: heroes[qi].y)
                         return true
                     }
                 }
@@ -2942,6 +3930,7 @@ struct TownView: View {
                                    dur: 120, ox: 0.02)
                     lastLog304 = "💀 勇者\(hi + 1) 用「召喚骷髏」，"
                         + "2隻骷髏喺兩旁助戰120秒！"
+                    showSkill312(hi: hi, name: "召喚骷髏", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[1] > 0 && cds[1] <= 0 {
@@ -2964,6 +3953,7 @@ struct TownView: View {
                                 text: "👻\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "靈魂吸取", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[2] > 0 && cds[2] <= 0 {
@@ -2977,6 +3967,7 @@ struct TownView: View {
                     lastLog304 = "☠️ 勇者\(hi + 1) 用「死亡詛咒」，"
                         + "目標防禦-\(25 + 5 * lvs[2])%維持10秒！"
                     addFloat305(x: tx, y: ty - 0.06, text: "☠️詛咒")
+                    showSkill312(hi: hi, name: "死亡詛咒", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[3] > 0 && cds[3] <= 0 {
@@ -2986,6 +3977,7 @@ struct TownView: View {
                                    dur: 160, ox: 0.02)
                     lastLog304 = "💀 勇者\(hi + 1) 用「召喚亡靈騎士」，"
                         + "騎士喺前方助戰160秒！"
+                    showSkill312(hi: hi, name: "召喚亡靈騎士", tx: tx, ty: ty)
                     return true
                 }
                 return false
@@ -3013,6 +4005,7 @@ struct TownView: View {
                         + "半徑50勇者攻擊+\(flat)維持180秒！"
                     addFloat305(x: heroes[hi].x,
                                 y: heroes[hi].y - 0.06, text: "🎵激勵")
+                    showSkill312(hi: hi, name: "激勵之歌", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[1] > 0 && cds[1] <= 0 {
@@ -3049,6 +4042,7 @@ struct TownView: View {
                     lastLog304 = "🎵 勇者\(hi + 1) 用「治癒旋律」，"
                         + "半徑50逐位回復 \(baseHeal) 生命"
                         + "（實際總回復 \(total)）。"
+                    showSkill312(hi: hi, name: "治癒旋律", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[2] > 0 && cds[2] <= 0 {
@@ -3060,6 +4054,7 @@ struct TownView: View {
                                 text: "🔊\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "震攝音波", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[3] > 0 && cds[3] <= 0 {
@@ -3068,6 +4063,7 @@ struct TownView: View {
                     _ = aoe309(heroes[hi].x, heroes[hi].y,
                                50.0 / 410, 135 + 15 * lvs[3],
                                "天籟之音", "🎶")
+                    showSkill312(hi: hi, name: "天籟之音", tx: tx, ty: ty)
                     return true
                 }
                 return false
@@ -3082,6 +4078,7 @@ struct TownView: View {
                                 text: "👊\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "連環拳", tx: tx, ty: ty)
                     return true
                 }
                 let isBoss = mons.first {
@@ -3111,6 +4108,7 @@ struct TownView: View {
                                 text: "🔥\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "阿修羅鳳凰拳", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[2] > 0 && cds[2] <= 0
@@ -3127,6 +4125,7 @@ struct TownView: View {
                         + "維持150秒，精力+\(en)！"
                     addFloat305(x: heroes[hi].x,
                                 y: heroes[hi].y - 0.06, text: "🧘養精")
+                    showSkill312(hi: hi, name: "養精蓄銳", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[0] > 0 && cds[0] <= 0 {
@@ -3141,6 +4140,7 @@ struct TownView: View {
                                 text: "👊\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "連環拳", tx: tx, ty: ty)
                     return true
                 }
                 return false
@@ -3174,6 +4174,7 @@ struct TownView: View {
                     }
                     lastLog304 = "🎯 勇者\(hi + 1) 用「散射」，"
                         + "扇形90度造成 \(mainDmg) 傷害！"
+                    showSkill312(hi: hi, name: "散射", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[3] > 0 && cds[3] <= 0 {
@@ -3181,6 +4182,7 @@ struct TownView: View {
                         max(1, 10 - lvs[3]))
                     _ = aoe309(tx, ty, 50.0 / 410,
                                160 + 20 * lvs[3], "終極炮擊", "💥")
+                    showSkill312(hi: hi, name: "終極炮擊", tx: tx, ty: ty)
                     return true
                 }
                 if lvs[0] > 0 && cds[0] <= 0 {
@@ -3193,6 +4195,7 @@ struct TownView: View {
                                 text: "💣\(dmg)", crit: crit)
                     _ = damageMon305(hi: hi, monId: targetId,
                                      dmg: dmg)
+                    showSkill312(hi: hi, name: "炮擊", tx: tx, ty: ty)
                     return true
                 }
                 return false
@@ -3208,6 +4211,7 @@ struct TownView: View {
                     + "攻擊力+\(heroes[hi].beastPct309)%維持60秒！"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "🐺野獸之力")
+                showSkill312(hi: hi, name: "野獸之力", tx: tx, ty: ty)
                 return true
             }
             if lvs[1] > 0 && cds[1] <= 0
@@ -3223,6 +4227,7 @@ struct TownView: View {
                     + "回復 \(heal) 生命。"
                 addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                             text: "🌿+\(heal)", crit: crit)
+                showSkill312(hi: hi, name: "自然治療", tx: tx, ty: ty)
                 return true
             }
             if lvs[0] > 0 && cds[0] <= 0 {
@@ -3241,6 +4246,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "🌿\(dmg)", crit: crit)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "藤蔓纏繞", tx: tx, ty: ty)
                 return true
             }
             if lvs[3] > 0 && cds[3] <= 0 {
@@ -3255,6 +4261,7 @@ struct TownView: View {
                 addFloat305(x: tx, y: ty - 0.06,
                             text: "🌳\(dmg)", crit: crit)
                 _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                showSkill312(hi: hi, name: "自然之怒", tx: tx, ty: ty)
                 return true
             }
             return false
@@ -3274,6 +4281,7 @@ struct TownView: View {
                 + "生命，生命及攻擊+\(heroes[hi].buffPct305)%維持120秒！"
             addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
                         text: "不屈意志 +\(heal)", crit: crit)
+            showSkill312(hi: hi, name: "不屈意志", tx: tx, ty: ty)
             return true
         }
         if lvs[0] > 0 && cds[0] <= 0 {
@@ -3291,6 +4299,7 @@ struct TownView: View {
             addFloat305(x: tx, y: ty - 0.06,
                         text: "乾坤 \(dmg)", crit: crit)
             _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+            showSkill312(hi: hi, name: "乾坤一擲", tx: tx, ty: ty)
             return true
         }
         if lvs[1] > 0 && cds[1] <= 0 {
@@ -3309,6 +4318,7 @@ struct TownView: View {
             addFloat305(x: tx, y: ty - 0.06,
                         text: "連擊 \(dmg)", crit: crits > 0)
             _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+            showSkill312(hi: hi, name: "連擊", tx: tx, ty: ty)
             return true
         }
         if lvs[3] > 0 && cds[3] <= 0 {
@@ -3322,6 +4332,7 @@ struct TownView: View {
             addFloat305(x: tx, y: ty - 0.06,
                         text: "奧義 \(dmg)", crit: crit)
             _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+            showSkill312(hi: hi, name: "劍術奧義", tx: tx, ty: ty)
             return true
         }
         return false
@@ -3342,6 +4353,8 @@ struct TownView: View {
         nextMinionId309 += 1
         m.undyingReduce309 = heroes[hi].undyingReduce306
         minions309.append(m)
+        spawnFx312(kind: 5, x: m.x, y: m.y, tx: m.x, ty: m.y,
+                   radius: 0.04, ttl: 0.9, color: 6, owner: hi)
     }
     private func hurtHero309(hi: Int, raw: Int,
                              fromBoss: Bool) {
@@ -3384,6 +4397,8 @@ struct TownView: View {
             && heroes[hi].skillLvs305[1] > 0 {
             heroes[hi].monkStacks309 = min(
                 3, heroes[hi].monkStacks309 + 1)
+            showSkill312(hi: hi, name: "金鐘罩",
+                         tx: heroes[hi].x, ty: heroes[hi].y)
             heroes[hi].monkStacksLeft309 = 30
         }
     }
@@ -3626,6 +4641,10 @@ struct TownView: View {
                 if crit { dmg *= 2 }
                 addFloat305(x: t.x, y: t.y - 0.06,
                             text: "💀\(dmg)", crit: crit)
+                spawnFx312(kind: 7, x: minions309[mi].x,
+                           y: minions309[mi].y, tx: t.x, ty: t.y,
+                           radius: 0.035, ttl: 0.45, color: 6,
+                           owner: owner)
                 _ = damageMon305(hi: owner, monId: t.id,
                                  dmg: dmg, applyPoison: false)
             }
@@ -3653,6 +4672,10 @@ struct TownView: View {
                         * mons[mi].poisonDps309 * (crit ? 2 : 1)
                     addFloat305(x: mons[mi].x, y: mons[mi].y - 0.06,
                                 text: "☠️\(dmg)", crit: crit)
+                    spawnFx312(kind: 6, x: mons[mi].x,
+                               y: mons[mi].y, tx: mons[mi].x,
+                               ty: mons[mi].y, ttl: 0.7, color: 4,
+                               symbol: "☠️", owner: src)
                     if src >= 0 && src < heroes.count {
                         _ = damageMon305(hi: src, monId: monId,
                                          dmg: dmg,
@@ -3679,6 +4702,14 @@ struct TownView: View {
                     addFloat305(x: mons[mi3].x,
                                 y: mons[mi3].y - 0.06,
                                 text: "👻\(dmg)", crit: crit)
+                    if src >= 0 && src < heroes.count {
+                        spawnFx312(kind: 0, x: mons[mi3].x,
+                                   y: mons[mi3].y,
+                                   tx: heroes[src].x,
+                                   ty: heroes[src].y, ttl: 0.7,
+                                   color: 6, symbol: "👻",
+                                   owner: src)
+                    }
                     if src >= 0 && src < heroes.count {
                         heroes[src].hp = min(
                             heroes[src].effMaxHp309,
@@ -3828,6 +4859,8 @@ struct TownView: View {
                 let lv = heroes[hi].skillLvs305[2]
                 heroes[hi].swiftLeft309 = Double(20 + 10 * lv)
                 heroes[hi].swiftCd309 = Double(120 - 10 * lv)
+                showSkill312(hi: hi, name: "疾影",
+                             tx: heroes[hi].x, ty: heroes[hi].y)
                 lastLog304 = "💨 勇者\(hi + 1) 用「疾影」，移速+\(25 + 5 * lv)%，普攻\(30 + 10 * lv)%機率附加影攻擊\(90 + 10 * lv)%攻擊力，維持\(20 + 10 * lv)秒！"
             }
             var bestReduce = 0
@@ -3853,6 +4886,12 @@ struct TownView: View {
             floats305[i].y -= 0.03 * dt
         }
         floats305.removeAll { $0.ttl <= 0 }
+        for i in fx312.indices { fx312[i].ttl -= dt }
+        fx312.removeAll { $0.ttl <= 0 }
+        for hi in heroes.indices {
+            heroes[hi].skillNameLeft312 = max(
+                0, heroes[hi].skillNameLeft312 - dt)
+        }
         // 出血DoT:每秒30%攻擊力,逐秒擲暴擊,跟Android
         for monId in mons.map({ $0.id }) {
             guard let mi = mons.firstIndex(where: { $0.id == monId }),
@@ -3866,6 +4905,10 @@ struct TownView: View {
                 let src = mons[mi].bleedSrc305
                 addFloat305(x: mons[mi].x, y: mons[mi].y - 0.06,
                             text: "🩸\(dmg)", crit: crit)
+                spawnFx312(kind: 6, x: mons[mi].x, y: mons[mi].y,
+                           tx: mons[mi].x, ty: mons[mi].y,
+                           ttl: 0.7, color: 5, symbol: "🩸",
+                           owner: src)
                 if src >= 0 && src < heroes.count {
                     _ = damageMon305(hi: src, monId: monId, dmg: dmg)
                 }
@@ -3879,6 +4922,10 @@ struct TownView: View {
                     0, heroes[hi].skillCds305[slot] - dt)
             }
             heroes[hi].buffLeft305 = max(0, heroes[hi].buffLeft305 - dt)
+            if heroes[hi].state304 == "adv310" {
+                heroes[hi].moving289 = false
+                continue // 冒險團出發後離村無敵,唔打怪唔俾打
+            }
             // 旅館休息:每秒回20%血+0.5精力,滿晒先出;藥水自己買
             if heroes[hi].state304 == "rest" {
                 heroes[hi].moving289 = false
@@ -3937,6 +4984,39 @@ struct TownView: View {
                 heroes[hi].energyClock304 = 0
                 heroes[hi].energy = max(0, heroes[hi].energy - 1)
             }
+            // 指定區/自由平衡跟Android:指定只打指定區唔限人數;
+            // 自由每區上限10,入區最少5分鐘,人數差2先轉最少人區
+            if heroes[hi].assignedZone312 >= 0 {
+                heroes[hi].zone308 = heroes[hi].assignedZone312
+                heroes[hi].zoneTarget312 = heroes[hi].assignedZone312
+            } else {
+                let now312 = Date().timeIntervalSince1970
+                if heroes[hi].zoneTarget312 < 0 {
+                    heroes[hi].zoneTarget312 = heroes[hi].zone308
+                    heroes[hi].zoneSince312 = now312
+                }
+                if now312 - heroes[hi].zoneSince312 >= 300 {
+                    var least312 = heroes[hi].zoneTarget312
+                    var leastCount312 = Int.max
+                    for z in 0..<4 {
+                        let c = freeZoneCount312(
+                            z, exceptId: heroes[hi].id)
+                        if c < 10 && c < leastCount312 {
+                            leastCount312 = c
+                            least312 = z
+                        }
+                    }
+                    let curCount312 = freeZoneCount312(
+                        heroes[hi].zoneTarget312,
+                        exceptId: heroes[hi].id) + 1
+                    if least312 != heroes[hi].zoneTarget312
+                        && curCount312 - leastCount312 >= 2 {
+                        heroes[hi].zoneTarget312 = least312
+                    }
+                    heroes[hi].zoneSince312 = now312
+                }
+                heroes[hi].zone308 = heroes[hi].zoneTarget312
+            }
             // 優先:怪獸群>自己區野怪;普通怪最多3人鎖定,
             // 距離+每多1人罰40/410分散,跟Android huntNext
             let boss309 = mons.filter {
@@ -3967,14 +5047,12 @@ struct TownView: View {
                 }
             }
             guard let target = pick308(pool308, true)
-                    ?? pick308(fallback308, false)
-                    ?? mons.min(by: {
-                        hypot($0.x - heroes[hi].x,
-                              $0.y - heroes[hi].y)
-                        < hypot($1.x - heroes[hi].x,
-                                $1.y - heroes[hi].y)
-                    }) else {
-                heroes[hi].moving289 = false
+                    ?? pick308(fallback308, false) else {
+                // 自己區冇怪就行返區中心等刷新,唔跨區打普通怪
+                let r312 = Self.zoneRect308[heroes[hi].zone308]
+                _ = moveToward304(
+                    hi, tx: (r312.0 + r312.2) / 2,
+                    ty: (r312.1 + r312.3) / 2, dt: dt)
                 continue
             }
             claimed308[target.id] = (claimed308[target.id] ?? 0) + 1
@@ -4041,6 +5119,8 @@ struct TownView: View {
                             dmg += extra
                             lastLog304 = "🏹 勇者\(hi + 1) 普攻觸發「連射」"
                                 + "\(mCrit ? "（暴擊）" : "")，額外造成 \(extra) 傷害！"
+                            showSkill312(hi: hi, name: "連射",
+                                         tx: target.x, ty: target.y)
                             addFloat305(x: target.x, y: target.y - 0.10,
                                         text: "連射 \(extra)", crit: mCrit)
                         }
@@ -4058,6 +5138,9 @@ struct TownView: View {
                             if sCrit { shadow *= 2 }
                             dmg += shadow
                             lastLog304 = "🌑 勇者\(hi + 1)「疾影影攻擊\(sCrit ? "（暴擊）" : "")」，造成 \(shadow) 傷害！"
+                            showSkill312(hi: hi,
+                                         name: "疾影影攻擊",
+                                         tx: target.x, ty: target.y)
                             addFloat305(x: target.x,
                                         y: target.y - 0.10,
                                         text: "🌑\(shadow)",
