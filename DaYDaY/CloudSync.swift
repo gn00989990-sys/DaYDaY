@@ -85,7 +85,18 @@ final class CloudSync {
     // MARK: Public API (all async throws; call from Settings UI)
 
     func isConnected(_ provider: CloudProvider) -> Bool {
-        Keychain.load(account: provider.rawValue) != nil
+        // v1-286 以前淨睇Keychain有冇data:解唔到都話已連接,
+        // 一下載validAccessToken解唔到就報未連接,前後矛盾。
+        load(provider) != nil
+    }
+    /// v1-286 最近一次雲端錯誤(俾設定頁顯示,查證據唔靠估;唔含token)
+    func lastError286(_ provider: CloudProvider) -> String {
+        UserDefaults.standard.string(
+            forKey: "dayday.cloud.lastError286.\(provider.rawValue)") ?? ""
+    }
+    private func noteError286(_ provider: CloudProvider, _ msg: String) {
+        UserDefaults.standard.set(String(msg.prefix(160)),
+            forKey: "dayday.cloud.lastError286.\(provider.rawValue)")
     }
 
     /// Interactive OAuth connect (system browser sheet + PKCE).
@@ -107,9 +118,20 @@ final class CloudSync {
         guard let code = value("code") else {
             throw CloudSyncError.invalidResponse(value("error") ?? "no code")
         }
-        let token = try await exchangeCode(provider: provider, code: code,
+        var token = try await exchangeCode(provider: provider, code: code,
                                            verifier: verifier)
+        // v1-286 Google唔係次次回refresh_token:以前直接覆寫,
+        // 舊refresh token俾食走,1小時後又要重新登入,次次都係。
+        if token.refreshToken == nil {
+            token.refreshToken = load(provider)?.refreshToken
+        }
         try save(token, for: provider)
+        // v1-286 寫完即讀返驗證:讀唔返就明報,唔扮已連接
+        guard load(provider) != nil else {
+            noteError286(provider, "keychain readback failed")
+            throw CloudSyncError.invalidResponse("keychain readback")
+        }
+        noteError286(provider, "")
     }
 
     func disconnect(_ provider: CloudProvider) {
@@ -121,13 +143,9 @@ final class CloudSync {
         guard !data.isEmpty else {
             throw CloudSyncError.invalidResponse("empty backup, upload refused")
         } // v1-277 空檔唔俾覆蓋雲端
-        let access: String
-        do { access = try await validAccessToken(provider) }
-        catch CloudSyncError.needsReconnect {
-            do { try await connect(provider) }
-            catch { throw CloudSyncError.needsReconnect(provider) }
-            access = try await validAccessToken(provider)
-        }
+        // v1-286 唔再自動彈登入(v285嗰招實機次次斷):過期就明報,
+        // 用戶撳重新連接,登入狀態保留唔刪token。
+        let access = try await validAccessToken(provider)
         switch provider {
         case .googleDrive: try await driveUpload(data, accessToken: access)
         case .dropbox: try await dropboxUpload(data, accessToken: access)
@@ -140,16 +158,9 @@ final class CloudSync {
     /// v1-276 兩份都試(Android檔+iOS檔),揀exportedAt較新嗰份;
     /// 兩份都冇先報搵唔到。
     func downloadBackup(from provider: CloudProvider) async throws -> Data {
-        // v1-285 一撳下載自動斷連修:登入過期先試refresh,唔得先
-        // 重新連接一次;連接失敗/取消都唔刪token、唔彈返未連接,
-        // 報返「登入已過期」等用戶撳重新連接,狀態保留已連接。
-        let access: String
-        do { access = try await validAccessToken(provider) }
-        catch CloudSyncError.needsReconnect {
-            do { try await connect(provider) }
-            catch { throw CloudSyncError.needsReconnect(provider) }
-            access = try await validAccessToken(provider)
-        }
+        // v1-286 同上載:下載唔自動彈Google登入,refresh唔到就報
+        // 登入已過期,token保留,用戶撳重新連接先登入。
+        let access = try await validAccessToken(provider)
         var found: [Data] = []
         var access285 = access
         var retried285 = false
@@ -162,12 +173,10 @@ final class CloudSync {
                     found.append(try await dropboxDownload(accessToken: access285, name: name))
                 }
             } catch CloudSyncError.http(401, _) where !retried285 {
-                // v1-285 token俾伺服器拒(401):重新連接一次再試同一份,
-                // 唔好即刻當斷連。連接唔到就報過期,token保留。
+                // v1-286 401先強制refresh一次再試,唔彈登入唔刪token;
+                // refresh都唔得先報登入已過期。
                 retried285 = true
-                do { try await connect(provider) }
-                catch { throw CloudSyncError.needsReconnect(provider) }
-                access285 = try await validAccessToken(provider)
+                access285 = try await forceRefresh286(provider)
                 do {
                     switch provider {
                     case .googleDrive:
@@ -314,14 +323,8 @@ final class CloudSync {
             expiresAt: Date().addingTimeInterval(lifetime))
     }
 
-    private func validAccessToken(_ provider: CloudProvider) async throws -> String {
-        guard let token = load(provider) else {
-            throw CloudSyncError.notConnected(provider)
-        }
-        if token.expiresAt.timeIntervalSinceNow > 60 {
-            return token.accessToken
-        }
-        guard let refresh = token.refreshToken else {
+    private func forceRefresh286(_ provider: CloudProvider) async throws -> String {
+        guard let token = load(provider), let refresh = token.refreshToken else {
             throw CloudSyncError.needsReconnect(provider)
         }
         let clientID = provider == .googleDrive
@@ -333,10 +336,41 @@ final class CloudSync {
                 "client_id": clientID,
             ], existingRefreshToken: refresh)
             try save(renewed, for: provider)
+            noteError286(provider, "")
             return renewed.accessToken
         } catch {
+            noteError286(provider, "refresh: \(error.localizedDescription)")
             throw CloudSyncError.needsReconnect(provider)
         }
+    }
+    private func validAccessToken(_ provider: CloudProvider) async throws -> String {
+        guard let token = load(provider) else {
+            // v1-286 有data但解唔到唔好報未連接誤導:報登入已過期
+            if Keychain.load(account: provider.rawValue) != nil {
+                noteError286(provider, "token decode failed")
+                throw CloudSyncError.needsReconnect(provider)
+            }
+            throw CloudSyncError.notConnected(provider)
+        }
+        // v1-286 提早10分鐘refresh,唔等過期先發現refresh唔到
+        if token.expiresAt.timeIntervalSinceNow > 600 {
+            return token.accessToken
+        }
+        if token.refreshToken != nil {
+            do { return try await forceRefresh286(provider) }
+            catch {
+                // refresh失敗但access仲未過期就照用,唔即刻斷
+                if token.expiresAt.timeIntervalSinceNow > 0 {
+                    return token.accessToken
+                }
+                throw error
+            }
+        }
+        if token.expiresAt.timeIntervalSinceNow > 0 {
+            return token.accessToken
+        }
+        noteError286(provider, "no refresh token")
+        throw CloudSyncError.needsReconnect(provider)
     }
 
     private func save(_ token: Token, for provider: CloudProvider) throws {
@@ -511,16 +545,26 @@ private enum Keychain {
     private static let service = "com.siusang.dayday.cloud"
 
     static func save(_ data: Data, account: String) -> Bool {
-        delete(account: account)
+        // v1-286 以前先delete再add:add失敗舊token即刻冇咗變未連接。
+        // 而家先update,冇先add,失敗都保留舊token。
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
+        ]
+        let attrs: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String:
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
+        let st = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if st == errSecSuccess { return true }
+        if st == errSecItemNotFound {
+            var add = query
+            for (k, v) in attrs { add[k] = v }
+            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        }
+        return false
     }
 
     static func load(account: String) -> Data? {

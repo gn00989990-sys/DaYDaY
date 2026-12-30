@@ -74,7 +74,7 @@ struct SettingsView: View {
                 }
                 Section("關於") {
                     Text("DaYDaY 班表月曆 iOS")
-                    Text("現在使用版本 1.285（對齊 Android v1-285）").foregroundColor(.secondary)
+                    Text("現在使用版本 1.286（對齊 Android v1-286）").foregroundColor(.secondary)
                     if store.data.settings.testModeFree {
                         Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
                     }
@@ -124,7 +124,22 @@ struct SettingsView: View {
             HStack {
                 if connected {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
-                    Button("下載還原") { cloudAction { let raw = try await CloudSync.shared.downloadBackup(from: provider); return store.importData(raw) ? "已由 \(provider.displayName) 還原" : "下載咗但還原失敗：檔案唔啱" } }
+                    Button("下載還原") { cloudAction {
+                        // v1-286 還原前先留本機備份檔,還原錯都救得返;
+                        // 唔叫用戶刪app/清資料
+                        if let local = store.exportData() {
+                            let stamp = Int(Date().timeIntervalSince1970)
+                            let url = FileManager.default.urls(
+                                for: .documentDirectory, in: .userDomainMask)[0]
+                                .appendingPathComponent(
+                                    "dayday-before-restore-\(stamp).json")
+                            try? local.write(to: url, options: .atomic)
+                        }
+                        let raw = try await CloudSync.shared.downloadBackup(from: provider)
+                        return store.importData(raw)
+                            ? "已由 \(provider.displayName) 還原"
+                            : "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
+                    } }
                     // v1-285 登入過期唔使中斷再連:直接重新連接,狀態唔彈走
                     Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
                     Button("中斷", role: .destructive) { CloudSync.shared.disconnect(provider); cloudRefresh += 1 }
@@ -132,6 +147,11 @@ struct SettingsView: View {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
                 }
             }.disabled(cloudBusy)
+            // v1-286 顯示最近雲端錯誤俾查證據(唔含token)
+            if !CloudSync.shared.lastError286(provider).isEmpty {
+                Text("最近錯誤：\(CloudSync.shared.lastError286(provider))")
+                    .font(.caption2).foregroundColor(.red)
+            }
         } // v1-277 刪.id(cloudRefresh):identity變會令List行重置彈返未登入位
     }
     private func cloudAction(_ work: @escaping () async throws -> String) {
@@ -150,7 +170,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.285").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.286").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {

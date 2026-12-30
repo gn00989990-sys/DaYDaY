@@ -99,12 +99,13 @@ struct ContentView: View {
             MoneyView(onSaveHome: { selectedTab = 0 })
                 .tabItem { Label(store.t("money"), systemImage: "calculator") }
                 .tag(2)
+            TownView()
+                .tabItem { Label("城鎮", systemImage: "building.2") }
+                .tag(3)
             WeatherView()
                 .tabItem { Label(store.t("weather"), systemImage: "cloud.sun") }
-                .tag(3)
-            SettingsView()
-                .tabItem { Label(store.t("settings"), systemImage: "wrench.and.screwdriver") }
                 .tag(4)
+            // v1-286 設定底欄格刪走:改左上角🧰工具箱入設定,唔兩處重覆
         }
     }
 

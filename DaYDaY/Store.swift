@@ -46,6 +46,8 @@ final class Store: ObservableObject {
         return try? enc.encode(copy)
     }
     func importData(_ raw: Data) -> Bool {
+        // v1-286 空檔/近空備份唔准覆蓋本機資料
+        guard raw.count > 2 else { return false }
         // v1-276 Android檔(dayday-ios-backup.json,backup.json內容):
         // {app:"DaYDaY",prefs:{key:{t,v}}} 轉換入iOS月曆資料。
         // 以前iOS淨識讀自己格式,Android上載咩都拉唔到,係真兇。
@@ -54,6 +56,10 @@ final class Store: ObservableObject {
         let keepBgName = data.settings.backgroundImageName
         let keepBgAlpha = data.settings.backgroundImageAlpha
         if let converted = Self.convertAndroidBackup276(raw) {
+            let empty286 = converted.events.isEmpty && converted.diary.isEmpty
+                && converted.expenses.isEmpty && converted.anniversaries.isEmpty
+                && converted.settings.sequence.isEmpty
+            guard !empty286 else { return false }
             data = converted
             data.settings.backgroundImageName = keepBgName
             data.settings.backgroundImageAlpha = keepBgAlpha
@@ -63,6 +69,10 @@ final class Store: ObservableObject {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         guard var decoded = try? dec.decode(AppData.self, from: raw) else { return false }
+        let empty286 = decoded.events.isEmpty && decoded.diary.isEmpty
+            && decoded.expenses.isEmpty && decoded.anniversaries.isEmpty
+            && decoded.settings.sequence.isEmpty
+        guard !empty286 else { return false }
         if decoded.settings.backgroundImageName.isEmpty {
             decoded.settings.backgroundImageName = keepBgName
             decoded.settings.backgroundImageAlpha = keepBgAlpha

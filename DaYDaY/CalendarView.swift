@@ -60,6 +60,7 @@ struct CalendarView: View {
     @State private var didInitMode = false
     @State private var monthSlide285 = 1 // v1-285 月份換頁方向(1下月/-1上月)
     @State private var showSearch = false
+    @State private var showSettings286 = false // v1-286 左上角工具箱入設定
     @State private var showVoice = false
     @State private var shareItem: ShareItem? = nil
 
@@ -167,6 +168,9 @@ struct CalendarView: View {
                 SearchView { day in selectedDay = day }
             }
             .sheet(isPresented: $showVoice) { VoiceAddView() }
+            .sheet(isPresented: $showSettings286) {
+                SettingsView().environmentObject(store)
+            }
             .sheet(item: $shareItem) { item in ShareSheet(items: [item.image]) }
         }
     }
@@ -210,19 +214,13 @@ struct CalendarView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
+            // v1-286 跟APK:🧰工具箱左上角入設定
+            Button { showSettings286 = true } label: { Text("🧰") }
+                .accessibilityLabel(store.t("settings"))
             Button { step(-1) } label: { Image(systemName: "chevron.left") }
             Text(title).font(.system(size: fs(20), weight: .bold)).foregroundColor(ink)
             Spacer()
-            Button { showSearch = true } label: { Text("🔍") }
-                .accessibilityLabel(store.t("search"))
-            Button { showVoice = true } label: { Text("🎙️") }
-                .accessibilityLabel(store.t("voice"))
-            Button {
-                if let img = renderShareImage(RosterShareCard(month: month).environmentObject(store)) {
-                    shareItem = ShareItem(image: img)
-                }
-            } label: { Text("📤") }
-                .accessibilityLabel("分享更表")
+            // v1-286 搜索/語音/分享搬去本月事務標題列右邊,跟APK位置
             if mode != .today && mode != .month {
                 Button("↩") { goCurrent() }.font(.caption)
             }
@@ -437,7 +435,26 @@ struct CalendarView: View {
     private var monthAffairs: some View {
         let affairs = store.monthAffairs(month)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("📋 \(store.t("monthAffairs"))").font(.headline).foregroundColor(ink)
+            HStack(spacing: 8) {
+                Text("📋 \(store.t("monthAffairs"))").font(.headline).foregroundColor(ink)
+                Spacer()
+                // v1-286 跟APK本月事務標題列:左至右語音/搜索/分享
+                Button { showVoice = true } label: { Text("🗣️") }
+                    .accessibilityLabel(store.t("voice"))
+                Button { showSearch = true } label: { Text("🔍") }
+                    .accessibilityLabel(store.t("search"))
+                Button {
+                    if let img = renderShareImage(RosterShareCard(month: month).environmentObject(store)) {
+                        shareItem = ShareItem(image: img)
+                    }
+                } label: {
+                    Text("分享").font(.subheadline.bold())
+                        .padding(.horizontal, 14).padding(.vertical, 5)
+                        .background(Color.accentColor).foregroundColor(.white)
+                        .clipShape(Capsule())
+                }
+                .accessibilityLabel("分享更表")
+            }
             if affairs.events.isEmpty && affairs.anniversaries.isEmpty {
                 Text("本月未有事務").font(.caption).foregroundColor(.secondary)
             }
