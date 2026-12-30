@@ -37,6 +37,9 @@ struct SettingsView: View {
     @State private var goCloud299 = false
     @State private var goShift299 = false
     @State private var cloudTutShownThisSession299 = false
+    // v300 手冊跳頁/睇完返手冊
+    @State private var manualDest300: TutorialKind299? = nil
+    @State private var goManual300 = false
 
     private let presetTrios: [[String]] = [
         ["#4F46E5", "#E0E7FF", "#FFFFFF"],
@@ -137,7 +140,7 @@ struct SettingsView: View {
                                 .navigationTitle("🎨 頁面設定")
                         }
                         settingsButton288("🎓 新手教學手冊", colors: ["#FEF3C7", "#FBBF24"]) {
-                            TutorialManual299()
+                            manual300View
                         }
                         settingsButton288("💬 意見收集", colors: ["#FBCFE8", "#F472B6"]) {
                             List { feedbackSection287 }.homeList288()
@@ -146,7 +149,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 1.299").foregroundColor(.secondary)
+                                Text("現在使用版本 1.300").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -181,12 +184,21 @@ struct SettingsView: View {
             .navigationDestination(isPresented: $goShift299) {
                 shiftSettingsPage299
             }
+            // v300 手冊跳去主頁/搜尋睇完,返嚟直接入返手冊揀單
+            .navigationDestination(isPresented: $goManual300) {
+                manual300View
+            }
             .navigationTitle("🧰 \(store.t("settings"))")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 sequenceText = store.data.settings.sequence.joined(separator: ",")
                 maybeShowFakeAd()
-                if !TutorialStore299.isSeen(.cloud)
+                if ManualTut300.returnToManual {
+                    ManualTut300.returnToManual = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        goManual300 = true
+                    }
+                } else if !TutorialStore299.isSeen(.cloud)
                     && !cloudTutShownThisSession299 {
                     cloudTutShownThisSession299 = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
@@ -199,6 +211,11 @@ struct SettingsView: View {
                 }
             }
             .sheet(isPresented: $showFakeAd) { fakeAdSheet }
+            // v300 入咗模擬新用戶:閂設定版,等揀語言畫面出嚟
+            .onReceive(NotificationCenter.default.publisher(
+                for: Sim300.enteredNotification)) { _ in
+                dismiss288()
+            }
             .alert("🚫 測試模式免費刪廣告中", isPresented: $showTestModeInfo) {
                 Button("知道") {}
             } message: {
@@ -230,6 +247,58 @@ struct SettingsView: View {
         }
     }
 
+    // v300 新手教學手冊:撳邊套先跳去嗰套講緊嗰頁再出卡+箭咀,
+    // 睇完返手冊揀單。語言/雲端/排班喺設定入面跳,
+    // 主頁/語音/標籤/搜尋閂設定返主頁出,搜尋入搜尋頁出。
+    private var manual300View: some View {
+        List {
+            Section {
+                Text("邊度唔明就撳邊個教學重睇一次，會帶你去嗰一頁睇，唔會影響你嘅資料。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+            Section {
+                ForEach(TutorialKind299.allCases) { kind in
+                    Button(kind.manualLabel) {
+                        switch kind {
+                        case .language, .cloud:
+                            manualDest300 = kind
+                        case .shift:
+                            ManualTut300.suppressShiftCard = true
+                            manualDest300 = kind
+                        case .home, .voice, .tag, .search:
+                            ManualTut300.pending = kind
+                            ManualTut300.returnToManual = true
+                            dismiss288()
+                        }
+                    }
+                    .foregroundColor(.primary)
+                }
+            }
+        }
+        .navigationTitle("🎓 新手教學手冊")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $manualDest300) { kind in
+            // AnyView包住:三個分支view型別唔同,唔好俾switch型別推斷出事
+            switch kind {
+            case .language:
+                AnyView(ManualTutorialDest300(kind: .language) {
+                    List { languageSection288 }.homeList288()
+                        .navigationTitle("🌐 多語言")
+                })
+            case .cloud:
+                AnyView(ManualTutorialDest300(kind: .cloud) {
+                    List { cloudSection287 }.homeList288()
+                        .navigationTitle("☁️ 雲端同步")
+                })
+            default:
+                AnyView(ManualTutorialDest300(kind: .shift) {
+                    shiftSettingsPage299
+                }
+                .onDisappear { ManualTut300.suppressShiftCard = false })
+            }
+        }
+    }
+
     // v299 排班設定頁:首次入彈排班教學3步,完咗返主頁彈標籤教學
     private var shiftSettingsPage299: some View {
         ZStack {
@@ -244,7 +313,8 @@ struct SettingsView: View {
             }
         }
         .onAppear {
-            if !TutorialStore299.isSeen(.shift) {
+            if !TutorialStore299.isSeen(.shift)
+                && !ManualTut300.suppressShiftCard {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                     showShiftTut299 = true
                 }
@@ -381,7 +451,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.299").foregroundColor(.secondary)
+            Text("現在使用版本 1.300").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -515,7 +585,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.299").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.300").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -999,6 +1069,11 @@ struct SettingsView: View {
         exportURL = url
     }
     private func sendFeedback() async {
+        // v300 測試模式唔真傳意見去後台
+        guard !Sim300.isActive else {
+            message = "測試模式（模擬新用戶）期間唔傳送意見，結束測試先用得返"
+            return
+        }
         sending = true
         defer { sending = false }
         // Same sendm8 private form as Android (hides developer email)
@@ -1011,7 +1086,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.299",
+            "app_version": "iOS 1.300",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -1436,6 +1511,9 @@ struct DeveloperPanelView: View {
     @State private var showFluoro = false
     @State private var showTown291 = false // v1-291 城鎮入口搬百寶袋2號
     @State private var notice = ""
+    // v300 模擬新用戶:開始雙重確認
+    @State private var simConfirmStep300 = 0
+    @State private var simError300: String? = nil
 
     var body: some View {
         NavigationStack {
@@ -1450,6 +1528,18 @@ struct DeveloperPanelView: View {
                     }
                     Text("推薦進度由後台查（夠 10 位推導免廣告）；購買未接駁。")
                         .font(.caption).foregroundColor(.secondary)
+                    // v300 模擬新用戶第一次入App,結束還原所有原有資料
+                    if Sim300.isActive {
+                        Text("🧪 而家喺測試模式（模擬新用戶），撳畫面頂「結束測試」還原資料。")
+                            .font(.caption).foregroundColor(.orange)
+                    } else {
+                        Button("🧪 模擬新用戶第一次入 App") {
+                            simConfirmStep300 = 1
+                        }
+                        .foregroundColor(.orange)
+                        Text("入測試前會快照成份原有資料並驗證，測試期間雲端/推薦停用；結束測試還原返，測試期間改嘅嘢唔保留。")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                 }
                 Section {
                     HStack {
@@ -1472,6 +1562,34 @@ struct DeveloperPanelView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("關閉") { dismiss() }.bold().foregroundColor(.red)
                 }
+            }
+            .alert("模擬新用戶第一次入 App？", isPresented: Binding(
+                get: { simConfirmStep300 == 1 },
+                set: { if !$0 { simConfirmStep300 = 0 } })) {
+                Button("取消", role: .cancel) { simConfirmStep300 = 0 }
+                Button("繼續") { simConfirmStep300 = 2 }
+            } message: {
+                Text("畫面資料會暫時清走好似新安裝咁，由揀語言開始。原有資料會先快照，結束測試先還原。")
+            }
+            .alert("真係開始測試模式？", isPresented: Binding(
+                get: { simConfirmStep300 == 2 },
+                set: { if !$0 { simConfirmStep300 = 0 } })) {
+                Button("取消", role: .cancel) { simConfirmStep300 = 0 }
+                Button("開始測試", role: .destructive) {
+                    simConfirmStep300 = 0
+                    if let err = Sim300.enter(store: store) {
+                        simError300 = err
+                    } else {
+                        dismiss()
+                    }
+                }
+            } message: {
+                Text("快照寫入同驗證成功先會清資料入測試；失敗唔入、原有資料唔郁。")
+            }
+            .alert(simError300 ?? "", isPresented: Binding(
+                get: { simError300 != nil },
+                set: { if !$0 { simError300 = nil } })) {
+                Button("知道") { simError300 = nil }
             }
             .sheet(isPresented: $showBaibao) { baibaoSheet }
             .sheet(isPresented: $showFluoro) { fluoroSheet }

@@ -207,6 +207,9 @@ struct CalendarView: View {
     @State private var showSearchTut299 = false
     @State private var showTagTut299 = false
     @State private var homeTutShownThisSession299 = false
+    // v300 手冊跳頁:主頁/語音/標籤喺主頁出卡,搜尋入搜尋頁出卡
+    @State private var manualKind300: TutorialKind299? = nil
+    @State private var manualSearch300 = false
 
     private var settings: AppSettings { store.data.settings }
     private var ink: Color { store.pageInk295(for: .home) }
@@ -277,6 +280,7 @@ struct CalendarView: View {
                     yearView
                         .clipped()
                         .scaleEffect(pinchScale)
+                        .transition(.opacity)
                         .animation(.easeInOut(duration: 0.25), value: mode)
                 } else {
                     ScrollView {
@@ -299,6 +303,7 @@ struct CalendarView: View {
                             }
                             .clipped()
                             .scaleEffect(pinchScale)
+                            .transition(.opacity)
                             .animation(.easeInOut(duration: 0.32), value: month)
                             .animation(.easeInOut(duration: 0.25), value: mode)
                             if mode == .month { monthAffairs }
@@ -375,14 +380,27 @@ struct CalendarView: View {
             }
             .onChange(of: showSettings286) { open in
                 // v299 set完排班閂設定返主頁,先彈標籤教學
-                if !open { checkTutorials299() }
+                // v300 手冊跳頁優先:閂設定返主頁出嗰套教學
+                if !open {
+                    if !checkManual300() { checkTutorials299() }
+                }
             }
             .sheet(item: Binding(get: { selectedDay.map { DayID(date: $0) } },
                                   set: { selectedDay = $0?.date })) { item in
                 DayView(date: item.date)
             }
             .sheet(isPresented: $showSearch) {
-                SearchView { day in selectedDay = day }
+                ZStack {
+                    SearchView { day in selectedDay = day }
+                    // v300 手冊搜尋教學:入到搜尋頁先出卡+箭咀指搜尋欄
+                    if manualSearch300 {
+                        TutorialCard299(kind: .search, primaryTitle: "完成",
+                                        allowSkip: true,
+                                        onFinish: { _ in finishManualSearch300() },
+                                        onSkip: { finishManualSearch300() })
+                            .zIndex(30)
+                    }
+                }
             }
             .sheet(isPresented: $showVoice) { VoiceAddView() }
             .sheet(isPresented: $showSettings286) {
@@ -409,7 +427,14 @@ struct CalendarView: View {
 
     // v299 新手教學:逐個首次觸發,邊個時機啱先彈邊個
     @ViewBuilder private var tutorialOverlays299: some View {
-        if showHomeTut299 {
+        if let kind = manualKind300 {
+            // v300 手冊重溫:喺嗰頁上面出卡,睇完返手冊揀單
+            TutorialCard299(kind: kind, primaryTitle: "完成",
+                            allowSkip: true,
+                            onFinish: { _ in finishManual300() },
+                            onSkip: { finishManual300() })
+            .zIndex(30)
+        } else if showHomeTut299 {
             TutorialCard299(kind: .home, primaryTitle: "開始使用",
                             showDontShow: true,
                             onFinish: { dontShow in
@@ -464,12 +489,48 @@ struct CalendarView: View {
         }
     }
 
+    // v300 手冊跳頁接收:有pending先處理,回傳有冇處理
+    private func checkManual300() -> Bool {
+        guard let kind = ManualTut300.pending else { return false }
+        ManualTut300.pending = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            switch kind {
+            case .search:
+                manualSearch300 = true
+                showSearch = true
+            case .home, .voice, .tag:
+                if kind == .tag { mode = .month }
+                manualKind300 = kind
+            default:
+                break
+            }
+        }
+        return true
+    }
+    private func finishManual300() {
+        manualKind300 = nil
+        returnToManual300()
+    }
+    private func finishManualSearch300() {
+        manualSearch300 = false
+        showSearch = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            returnToManual300()
+        }
+    }
+    private func returnToManual300() {
+        // 睇完返手冊揀單:開返設定,設定嗰邊自動入返手冊頁
+        ManualTut300.returnToManual = true
+        showSettings286 = true
+    }
+
     private func checkTutorials299() {
         // 有其他版面/sheet開緊唔疊住彈,等返主頁先
         guard !showTown287, isekaiURL289 == nil, !showSettings286,
               !showSearch, !showVoice, selectedDay == nil,
               !showHomeTut299, !showTagTut299, !showVoiceTut299,
-              !showSearchTut299 else { return }
+              !showSearchTut299, manualKind300 == nil,
+              !manualSearch300 else { return }
         if !TutorialStore299.isSeen(.home)
             && !homeTutShownThisSession299 {
             homeTutShownThisSession299 = true
@@ -504,9 +565,24 @@ struct CalendarView: View {
                 pinchScale = min(1.20, max(0.80, 1 + (v - 1) * sens291))
             }
             .onEnded { v in
-                pinchScale = 1
-                if v > 1 + 0.25 / sens291 { zoomIn() }
-                else if v < 1 - 0.20 / sens291 { zoomOut() }
+                // v300 疾一下真兇:以前鬆手即刻pinchScale=1一幀跳返,
+                // 同一刻又切mode重建版面,兩下跳疊埋。依家縮放比例
+                // 同mode切換入同一個動畫連住手指過渡返1,唔跳位。
+                if v > 1 + 0.25 / sens291 {
+                    withAnimation(.easeInOut(duration: 0.30)) {
+                        pinchScale = 1
+                        zoomIn300()
+                    }
+                } else if v < 1 - 0.20 / sens291 {
+                    withAnimation(.easeInOut(duration: 0.30)) {
+                        pinchScale = 1
+                        zoomOut300()
+                    }
+                } else {
+                    withAnimation(.easeOut(duration: 0.22)) {
+                        pinchScale = 1
+                    }
+                }
             }
     }
     // v1-289 分享截圖:等選單收埋先截window,唔好截埋選單;
@@ -551,25 +627,23 @@ struct CalendarView: View {
             showTown287 = true
         }
     }
-    private func zoomIn() {
+    private func zoomIn300() {
         // v1-289 城鎮/穿越片開緊嗰陣,底層月曆唔好再食縮放手勢
+        // v300 動畫由pinch onEnded嗰邊包住,同pinchScale一齊過渡
         guard !showTown287, isekaiURL289 == nil else { return }
-        withAnimation {
-            switch mode {
+        switch mode {
             case .year:
                 month = Calendar.hk.date(from: DateComponents(year: year, month: Calendar.hk.component(.month, from: Date()))) ?? month
                 mode = .month
             case .month, .week:
                 anchorDay = Date().dayStart
                 mode = .today
-            case .today: break
-            }
+        case .today: break
         }
     }
-    private func zoomOut() {
+    private func zoomOut300() {
         guard !showTown287, isekaiURL289 == nil else { return }
-        withAnimation {
-            switch mode {
+        switch mode {
             case .today, .week:
                 month = anchorDay
                 mode = .month
@@ -579,9 +653,8 @@ struct CalendarView: View {
             case .year:
                 // v1-290 iOS唔加遊戲住(用戶決定,月曆版上架):
                 // 年曆再縮唔入城鎮。城鎮code/穿越片留低唔刪,
-                // 將來加返只要接返enterTown289()呢一行。
-                break
-            }
+            // 將來加返只要接返enterTown289()呢一行。
+            break
         }
     }
 

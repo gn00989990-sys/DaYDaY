@@ -37,7 +37,10 @@ final class Store: ObservableObject {
         // v1-289 冷啟動：隨機背景抽選（上載隨機優先過隨機主題）
         applyRandomBackgroundOnOpen()
         // v1-289 推薦後台：註冊自己碼+每日上報+查進度（離線唔扮成功）
-        Task { await ReferralService.syncOnOpen(store: self) }
+        // v300 測試模式唔真寫推薦後台
+        if !Sim300.isActive {
+            Task { await ReferralService.syncOnOpen(store: self) }
+        }
     }
 
     private static var fileURL: URL {
@@ -79,7 +82,8 @@ final class Store: ObservableObject {
                           : data.settings.cloudAutoUploadDropbox295
     }
     private func scheduleAutoUpload295() {
-        guard !loading else { return }
+        // v300 測試模式雲端自動上傳停用,唔俾測試空資料冚雲端
+        guard !loading, !Sim300.isActive else { return }
         let targets = CloudProvider.allCases.filter {
             cloudAutoUploadOn295($0) && CloudSync.shared.isConnected($0)
                 && cloudFirstCheckDone295($0)
@@ -110,6 +114,10 @@ final class Store: ObservableObject {
         default: return Color(hex: data.settings.backgroundHex).readableTextColor
         }
     }
+    // v300 模擬新用戶:入測試前 flush、入測試清成新安裝、結束讀返快照
+    func flushSave300() { save() }
+    func beginSimData300() { data = AppData() }
+    func reloadFromDisk300() { data = Self.loadFromDisk() ?? AppData() }
     func exportData() -> Data? {
         var copy = data
         copy.exportedAtMs = Date().timeIntervalSince1970 * 1000 // v1-276 雙檔揀新

@@ -65,6 +65,11 @@ struct ContentView: View {
             if locked && store.data.settings.appLockEnabled {
                 lockScreen
             }
+            // v300 測試模式長期橫額(殺app再入都喺度,頂部唔遮教學掣)
+            if Sim300.isActive {
+                SimBanner300()
+                    .zIndex(50)
+            }
         }
         .foregroundColor(store.data.settings.fluorescentEnabled
             ? Color(hex: store.data.settings.fluorescentHex) : nil)

@@ -157,6 +157,8 @@ enum ReferralService {
     // MARK: 查進度（days>=3 數量）；失敗回 -1，顯示快取唔扮最新
     @discardableResult
     static func fetchProgress(store: Store) async -> Int {
+        // v300 測試模式唔連後台,顯示本機數
+        guard !Sim300.isActive else { return store.data.settings.referralQualified }
         let q: [String: Any] = ["structuredQuery": [
             "from": [["collectionId": "redemptions"]],
             "where": ["fieldFilter": [
@@ -204,6 +206,7 @@ enum ReferralService {
     }
 
     static func syncOnOpen(store: Store) async {
+        guard !Sim300.isActive else { return } // v300 測試模式唔真寫後台
         await registerOwnCode(store: store)
         await dailyReport(store: store)
         await fetchProgress(store: store)
@@ -211,6 +214,9 @@ enum ReferralService {
 
     // MARK: 入朋友邀請碼（唔入自己、一部機只入一次、碼要存在）
     static func enterCode(store: Store, raw: String) async -> (ok: Bool, msg: String) {
+        guard !Sim300.isActive else {
+            return (false, "測試模式（模擬新用戶）期間唔入邀請碼，結束測試先用得返。")
+        }
         guard let code = normalize(raw) else {
             return (false, "邀請碼格式唔啱，檢查下再入。")
         }
@@ -246,6 +252,9 @@ enum ReferralService {
 
     // MARK: 找回我嘅邀請碼（確認喺 UI 做完雙確認先叫呢度）
     static func recoverCode(store: Store, raw: String) async -> (ok: Bool, msg: String) {
+        guard !Sim300.isActive else {
+            return (false, "測試模式（模擬新用戶）期間唔找回邀請碼，結束測試先用得返。")
+        }
         guard let code = normalize(raw) else {
             return (false, "邀請碼格式唔啱，檢查下再入。")
         }

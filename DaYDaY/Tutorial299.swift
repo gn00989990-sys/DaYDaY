@@ -163,6 +163,10 @@ struct TutorialCard299: View {
         ZStack {
             Color.black.opacity(0.35)
                 .ignoresSafeArea()
+            // v300 箭咀指住嗰頁講緊嘅掣/位置(跟Android黑箭咀),
+            // 唔遮目標、唔阻撳下一步
+            TutorialArrows300(kind: kind, page: page)
+                .allowsHitTesting(false)
             VStack(spacing: 14) {
                 Text(kind.cardTitle)
                     .font(.subheadline).bold()
@@ -233,33 +237,118 @@ private struct TutorialButton299: ButtonStyle {
     }
 }
 
-/// 設定入面「🎓 新手教學手冊」：逐套揀嚟重溫，唔影響已睇標記。
-struct TutorialManual299: View {
-    @State private var replay: TutorialKind299? = nil
+/// v300 教學箭咀：逐套逐頁指邊度（座標係畫面比例，估算位置跟
+/// iOS 實際版面：工具箱左上、標籤條頂部右邊記數/日記、
+/// 本月事務語音/搜尋喺月曆下面）。黑箭咀白底圓，輕跳動畫。
+struct TutorialArrowSpec300 {
+    let symbol: String
+    let x: CGFloat
+    let y: CGFloat
+    let bounceX: CGFloat
+    let bounceY: CGFloat
+}
+
+enum TutorialArrowsSpec300 {
+    static func specs(kind: TutorialKind299, page: Int) -> [TutorialArrowSpec300] {
+        func a(_ s: String, _ x: CGFloat, _ y: CGFloat,
+               _ bx: CGFloat = 0, _ by: CGFloat = -8) -> TutorialArrowSpec300 {
+            TutorialArrowSpec300(symbol: s, x: x, y: y, bounceX: bx, bounceY: by)
+        }
+        switch kind {
+        case .language:
+            return [a("arrow.down", 0.5, 0.30, 0, 8)]            // 語言選項
+        case .home:
+            switch page {
+            case 0: return [a("arrow.left", 0.08, 0.42, -8, 0), // 左右撥換月
+                            a("arrow.right", 0.92, 0.42, 8, 0)]
+            case 1: return [a("arrow.up.left", 0.12, 0.30, -6, -6),   // 捏合放大
+                            a("arrow.up.right", 0.88, 0.30, 6, -6),
+                            a("arrow.down.left", 0.12, 0.64, -6, 6),
+                            a("arrow.down.right", 0.88, 0.64, 6, 6)]
+            case 2: return [a("arrow.up", 0.10, 0.17)]           // 左上工具箱
+            case 3: return [a("arrow.down", 0.5, 0.28, 0, 8)]    // 月曆日子格
+            case 4: return [a("arrow.up", 0.70, 0.19)]           // 標籤條記數
+            default: return [a("arrow.up", 0.84, 0.19)]          // 標籤條日記
+            }
+        case .cloud:
+            return [a("arrow.up", 0.28, 0.24)]                   // 雲端連接掣區
+        case .shift:
+            switch page {
+            case 0: return [a("arrow.down", 0.5, 0.34, 0, 8)]    // 循環序列框
+            case 1: return [a("arrow.down", 0.5, 0.46, 0, 8)]    // 開始日期
+            default: return [a("arrow.down", 0.82, 0.34, 0, 8)]  // 套用掣
+            }
+        case .tag:
+            return [a("arrow.up", 0.24, 0.19)]                   // 主頁標籤條
+        case .search:
+            return [a("arrow.up", 0.5, 0.15)]                    // 搜尋頁搜尋欄
+        case .voice:
+            return page == 0
+                ? [a("arrow.down", 0.68, 0.70, 0, 8)]            // 本月事務🗣️掣
+                : [a("arrow.down", 0.5, 0.38, 0, 8)]             // 解析掣
+        }
+    }
+}
+
+struct TutorialArrows300: View {
+    let kind: TutorialKind299
+    let page: Int
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(Array(TutorialArrowsSpec300.specs(kind: kind, page: page)
+                .enumerated()), id: \.offset) { _, spec in
+                TutorialArrow300(spec: spec)
+                    .position(x: geo.size.width * spec.x,
+                              y: geo.size.height * spec.y)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
+private struct TutorialArrow300: View {
+    let spec: TutorialArrowSpec300
+    @State private var bounce = false
+    var body: some View {
+        Image(systemName: spec.symbol)
+            .font(.system(size: 26, weight: .black))
+            .foregroundColor(.black)
+            .padding(9)
+            .background(Color.white.opacity(0.9))
+            .clipShape(Circle())
+            .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 2)
+            .offset(x: bounce ? spec.bounceX : 0,
+                    y: bounce ? spec.bounceY : 0)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.55)
+                    .repeatForever(autoreverses: true)) { bounce = true }
+            }
+    }
+}
+
+/// v300 手冊跳頁：先入嗰套教學講緊嗰頁，教學卡+箭咀喺嗰頁上面出，
+/// 睇完/跳過 pop 返手冊揀單。唔再留喺揀教學畫面教。
+struct ManualTutorialDest300<Content: View>: View {
+    let kind: TutorialKind299
+    @ViewBuilder var content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+    @State private var showCard = false
 
     var body: some View {
         ZStack {
-            List {
-                Section {
-                    Text("邊度唔明就撳邊個教學重睇一次，唔會影響你嘅資料。")
-                        .font(.subheadline).foregroundColor(.secondary)
-                }
-                Section {
-                    ForEach(TutorialKind299.allCases) { kind in
-                        Button(kind.manualLabel) { replay = kind }
-                            .foregroundColor(.primary)
-                    }
-                }
-            }
-            if let kind = replay {
+            content()
+            if showCard {
                 TutorialCard299(kind: kind, primaryTitle: "完成",
                                 allowSkip: true,
-                                onFinish: { _ in replay = nil },
-                                onSkip: { replay = nil })
-                    .zIndex(10)
+                                onFinish: { _ in dismiss() },
+                                onSkip: { dismiss() })
+                    .zIndex(30)
             }
         }
-        .navigationTitle("🎓 新手教學手冊")
-        .navigationBarTitleDisplayMode(.inline)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                showCard = true
+            }
+        }
     }
 }

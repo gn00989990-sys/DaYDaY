@@ -183,6 +183,10 @@ final class CloudSync {
 
     /// Interactive OAuth connect (system browser sheet + PKCE).
     func connect(_ provider: CloudProvider) async throws {
+        // v300 測試模式封鎖雲端連接/上載/下載/中斷,唔郁真備份同token
+        guard !Sim300.isActive else {
+            throw CloudSyncError.invalidResponse("測試模式（模擬新用戶）期間雲端停用，結束測試先用得返")
+        }
         // v1-289 每步寫狀態:以前登入/換token失敗唔寫狀態,
         // 舊「讀取碼-25300」留喺度,分唔到係未存過定存唔入。
         noteStatus287(provider, "連接開始 \(diag289(provider))")
@@ -245,6 +249,7 @@ final class CloudSync {
     }
 
     func disconnect(_ provider: CloudProvider) {
+        guard !Sim300.isActive else { return } // v300 測試模式唔刪token
         memoryToken288[provider.rawValue] = nil
         restoreGuard287[provider.rawValue] = nil
         let delCode = Keychain.delete(account: provider.keychainAccount289)
@@ -255,6 +260,9 @@ final class CloudSync {
 
     /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
     func uploadBackup(_ data: Data, to provider: CloudProvider) async throws {
+        guard !Sim300.isActive else {
+            throw CloudSyncError.invalidResponse("測試模式（模擬新用戶）期間唔上載，雲端備份冇郁")
+        }
         guard data.count > 2 else {
             noteStatus287(provider, "上載拒絕:備份係空檔,唔覆蓋雲端,連接保留")
             throw CloudSyncError.invalidResponse("empty backup, upload refused")
@@ -296,6 +304,9 @@ final class CloudSync {
     /// v1-276 兩份都試(Android檔+iOS檔),揀exportedAt較新嗰份;
     /// 兩份都冇先報搵唔到。
     func downloadBackup(from provider: CloudProvider) async throws -> Data {
+        guard !Sim300.isActive else {
+            throw CloudSyncError.invalidResponse("測試模式（模擬新用戶）期間唔下載還原，結束測試先用得返")
+        }
         // v1-286 同上載:下載唔自動彈Google登入,refresh唔到就報
         // 登入已過期,token保留,用戶撳重新連接先登入。
         // v1-287 每步寫即時狀態,唔再靠估邊步斷。
