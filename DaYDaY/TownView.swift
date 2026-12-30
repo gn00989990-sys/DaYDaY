@@ -242,6 +242,18 @@ struct TownView: View {
         var armorIdx307 = -1
         var weaponBonus307 = 0
         var armorBonus307 = 0
+        var rebirth311 = 0 // Android轉生次數最高3
+        var weaponCrit311 = 0
+        var armorHp311 = 0
+        var armorReduce311 = 0
+        var accKind311 = -1 // 飾物0頭角1項鍊2披風3尾巴
+        var accTier311 = 0
+        var accAtk311 = 0
+        var accDef311 = 0
+        var accHp311 = 0
+        var accReduce311 = 0
+        var accCrit311 = 0
+        var accSpecial311 = 0
         var maxEnergy304: Int { 100 + (lv / 10) * 20 }
         var expNeed304: Int { lv * 50 }
         var effMaxHp309: Double {
@@ -268,6 +280,9 @@ struct TownView: View {
             if blessingLeft306 > 0 { a += blessingFlat306 }
             if inspireLeft309 > 0 { a += inspireFlat309 }
             if bondLeft309 > 0 { a += bondAtk309 }
+            if accSpecial311 > 0 {
+                a = a * (100 + accSpecial311) / 100
+            }
             if monkStacksLeft309 > 0 {
                 a = a * (100 + monkStacks309 * 10) / 100
             }
@@ -294,7 +309,11 @@ struct TownView: View {
                 + skillLvs305[2] * 2 + skillLvs305[3] * 2
         }
         var skillPointsLeft305: Int {
-            max(0, skillPointsTotal305 - skillPointsSpent305)
+            // Android轉生每轉+1技能點疊加,已點唔重覆派
+            let bonus = max(0, rebirth311
+                - max(0, skillPointsSpent305 - 20))
+            return max(0, skillPointsTotal305
+                - skillPointsSpent305) + bonus
         }
     }
     private struct Mon286: Identifiable {
@@ -360,6 +379,27 @@ struct TownView: View {
         var ttl: Double
         var crit: Bool
     }
+    private struct Gear311: Codable, Identifiable {
+        var id: Int
+        var kind: Int // 0武器1防具
+        var idx: Int // 目錄序號0-9,8野獸9狂獸
+        var bonus: Int
+        var crit: Int
+        var hp: Int
+        var reduce: Int
+        var special: Int
+    }
+    private struct Acc311: Codable, Identifiable {
+        var id: Int
+        var kind: Int
+        var tier: Int
+        var atk: Int
+        var def: Int
+        var hp: Int
+        var reduce: Int
+        var crit: Int
+        var special: Int
+    }
     private struct HeroSave304: Codable {
         var hp: Double; var maxHp: Double
         var atk: Int; var def: Int
@@ -374,6 +414,11 @@ struct TownView: View {
         var armorBonus307: Int? = nil
         var zone308: Int? = nil
         var grade309: Int? = nil
+        var rebirth311: Int? = nil
+        var weaponCrit311: Int? = nil
+        var armorHp311: Int? = nil
+        var armorReduce311: Int? = nil
+        var acc311: [Int]? = nil
     }
     private struct TownSave304: Codable {
         var heroes: [HeroSave304]
@@ -398,6 +443,10 @@ struct TownView: View {
         var guildAdv310: [Double]? = nil
         var guildBossDaily310: [Double]? = nil
         var guildNotice310: String? = nil
+        var gear311: [Gear311]? = nil
+        var accs311: [Acc311]? = nil
+        var frag311: [Int]? = nil
+        var nextGearId311: Int? = nil
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
@@ -427,13 +476,24 @@ struct TownView: View {
     private static let gradeMul309 = [3.5, 2.3, 1.6, 1.25, 1.0]
     // v307 裝備目錄跟Android頭8件(野獸/狂獸製造裝未做)
     private static let weaponNames307 = ["木劍", "青銅劍", "精鋼劍",
-        "烈焰劍", "寒冰劍", "雷霆劍", "秘銀劍", "龍骨劍"]
-    private static let weaponBonus307 = [3, 8, 14, 20, 26, 33, 42, 55]
+        "烈焰劍", "寒冰劍", "雷霆劍", "秘銀劍", "龍骨劍",
+        "野獸劍", "狂獸劍"]
+    private static let weaponBonus307 = [3, 8, 14, 20, 26, 33, 42, 55,
+                                         68, 68]
     private static let weaponPrice307 = [40, 120, 240, 420, 650,
-                                         950, 1400, 2200]
+                                         950, 1400, 2200, 3400, 3400]
     private static let armorNames307 = ["布甲", "藤甲", "鎖子甲",
-        "烈焰甲", "寒冰甲", "雷霆甲", "秘銀甲", "龍鱗甲"]
-    private static let armorBonus307 = [2, 5, 9, 13, 17, 21, 27, 35]
+        "烈焰甲", "寒冰甲", "雷霆甲", "秘銀甲", "龍鱗甲",
+        "野獸甲", "狂獸甲"]
+    private static let armorBonus307 = [2, 5, 9, 13, 17, 21, 27, 35,
+                                        43, 43]
+    private static let fragNames311 = ["武器碎片", "防具碎片",
+        "野獸尖爪", "野獸毛髮", "狂獸利牙", "狂獸硬角",
+        "神超獸雷電核"]
+    private static let accNames311 = [
+        ["野獸頭角", "野獸項鍊", "野獸披風", "野獸尾巴"],
+        ["狂獸黑頭角", "狂獸暗項鍊", "狂獸黑披風", "狂獸黑尾巴"],
+        ["神超頭角", "神超項鍊", "神超披風", "神超尾巴"]]
     private static let dropBuy307 = [5, 4, 3, 8, 10, 30, 20]
     // 技能說明用用戶原文全文,唔縮寫
     private static let skillNames305: [Int: [String]] = [
@@ -577,6 +637,17 @@ struct TownView: View {
     @State private var questSel310 = -1
     @State private var shopQty310 = 1
     @State private var shopSel310 = -1
+    @State private var gear311: [Gear311] = []
+    @State private var accs311: [Acc311] = []
+    @State private var frag311 = [Int](repeating: 0, count: 7)
+    @State private var nextGearId311 = 0
+    @State private var showForge311 = false
+    @State private var forgeMsg311 = ""
+    @State private var washGearId311 = -1
+    @State private var washUseGem311 = true
+    @State private var washStrong311 = true
+    @State private var washPending311: Gear311? = nil
+    @State private var rebirthConfirm311 = -1
     @State private var tickCount289 = 0
     @State private var timer289: Timer? = nil
 
@@ -712,6 +783,12 @@ struct TownView: View {
                                         .background(Color.black.opacity(0.35))
                                         .foregroundColor(.white).clipShape(Capsule())
                                 }
+                                Button { showForge311.toggle() } label: {
+                                    Text("🔨 鍛造").font(.caption.bold())
+                                        .padding(.horizontal, 8).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
                                 Button {
                                     showGuild310.toggle()
                                     if showGuild310 { loadGuild310() }
@@ -749,6 +826,9 @@ struct TownView: View {
                         }
                         if showBoss309 {
                             bossPanel309
+                        }
+                        if showForge311 {
+                            forgePanel311
                         }
                         if showGuild310 {
                             guildPanel310
@@ -1068,7 +1148,9 @@ struct TownView: View {
                 .font(.caption)
             Text("🏠 客房 Lv\(guestLv309)/175　勇者\(heroes.count)/\(heroCap309())人　🧰寶箱\(chestHpNow309())/\(chestMax309())")
                 .font(.caption)
-            Text("材料打怪直接入倉;收購/製造/洗煉/飾物未開放")
+            Text("隨機裝備x\(gear311.count)　飾物x\(accs311.count)　一般洗煉券x\(guildItems310[0])　強力洗煉券x\(guildItems310[1])")
+                .font(.caption)
+            Text("材料打怪直接入倉;製造/洗煉/飾物去🔨鍛造;收購未開放")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding(16)
@@ -1257,7 +1339,7 @@ struct TownView: View {
                 Spacer()
                 Text("村長🪙\(coins304)").font(.caption.bold())
             }
-            Text("建築唔可以超越商店等級；洗煉/飾物/製造未開放")
+            Text("建築唔可以超越商店等級；製造/洗煉/飾物去🔨鍛造")
                 .font(.caption).foregroundColor(.secondary)
             HStack(spacing: 6) {
                 Button("升級商店（\(250 * shopLv307)DaY幣）") {
@@ -1346,6 +1428,484 @@ struct TownView: View {
         }
     }
 
+    // v311 製造/洗煉/飾物/轉生,數值跟Android code
+    private func gearName311(_ g: Gear311) -> String {
+        g.kind == 0 ? Self.weaponNames307[g.idx]
+            : Self.armorNames307[g.idx]
+    }
+    private func gearText311(_ g: Gear311) -> String {
+        var t = gearName311(g)
+        t += g.kind == 0 ? " 攻擊+\(g.bonus)" : " 防禦+\(g.bonus)"
+        if g.crit > 0 { t += " 暴擊+\(g.crit)%" }
+        if g.hp > 0 { t += " 血+\(g.hp)" }
+        if g.reduce > 0 { t += " 減傷+\(g.reduce)%" }
+        if g.special > 0 {
+            t += g.kind == 0 ? " 特殊:吸血" : " 特殊:反射"
+        }
+        return t
+    }
+    private func accName311(_ a: Acc311) -> String {
+        Self.accNames311[min(2, max(0, a.tier))][min(3, max(0, a.kind))]
+    }
+    private func accText311(_ a: Acc311) -> String {
+        var t = "攻+\(a.atk) 防+\(a.def) 血+\(a.hp)"
+        t += " 減傷+\(a.reduce)% 暴擊+\(a.crit)%"
+        if a.special > 0 { t += " 之心增傷+\(a.special)%" }
+        return t
+    }
+    private func rollAcc311(tier: Int) -> Acc311 {
+        // Android rollAccessory:基礎攻防隨機1-2項,血減傷暴率1-3項
+        let ranges = tier == 2
+            ? [(60, 140), (50, 110), (450, 750), (10, 35), (10, 45)]
+            : tier == 1
+            ? [(30, 100), (30, 80), (250, 500), (5, 25), (5, 35)]
+            : [(0, 80), (0, 50), (0, 300), (0, 20), (0, 30)]
+        var v = [0, 0, 0, 0, 0]
+        let baseIdx = [0, 1].shuffled()
+        for i in 0..<(1 + Int.random(in: 0..<2)) {
+            let k = baseIdx[i]
+            v[k] = max(1, Int.random(in: ranges[k].0...ranges[k].1))
+        }
+        let otherIdx = [2, 3, 4].shuffled()
+        for i in 0..<(1 + Int.random(in: 0..<3)) {
+            let k = otherIdx[i]
+            v[k] = max(1, Int.random(in: ranges[k].0...ranges[k].1))
+        }
+        let special = Double.random(in: 0..<1) < 0.0005
+            ? (tier == 2 ? 40 : tier == 1 ? 30 : 20) : 0
+        let a = Acc311(id: nextGearId311,
+                       kind: Int.random(in: 0..<4), tier: tier,
+                       atk: v[0], def: v[1], hp: v[2],
+                       reduce: v[3], crit: v[4], special: special)
+        nextGearId311 += 1
+        return a
+    }
+    private func rollGear311(kind: Int, idx: Int) -> Gear311 {
+        var g = Gear311(id: nextGearId311, kind: kind, idx: idx,
+                        bonus: 0, crit: 0, hp: 0, reduce: 0,
+                        special: 0)
+        nextGearId311 += 1
+        if kind == 0 {
+            switch idx {
+            case 7:
+                g.bonus = Int.random(in: 55...155)
+                g.crit = Int.random(in: 5...15)
+                g.special = Double.random(in: 0..<1) < 0.007 ? 1 : 0
+            case 8:
+                g.bonus = Int.random(in: 70...170)
+                g.crit = Int.random(in: 6...15)
+            case 9:
+                g.bonus = Int.random(in: 85...200)
+                g.crit = Int.random(in: 7...15)
+            default:
+                g.bonus = Self.weaponBonus307[idx]
+            }
+        } else {
+            switch idx {
+            case 7:
+                g.bonus = Int.random(in: 35...70)
+                g.hp = Int.random(in: 200...500)
+                g.reduce = Int.random(in: 1...15)
+                g.special = Double.random(in: 0..<1) < 0.007 ? 1 : 0
+            case 8:
+                g.bonus = Int.random(in: 35...75)
+                g.hp = Int.random(in: 50...300)
+                g.reduce = Int.random(in: 2...15)
+            case 9:
+                g.bonus = Int.random(in: 40...80)
+                g.hp = Int.random(in: 150...450)
+                g.reduce = Int.random(in: 5...15)
+            default:
+                g.bonus = Self.armorBonus307[idx]
+            }
+        }
+        return g
+    }
+    private func matsText311(kind: Int, idx: Int) -> String {
+        equipMats307(kind: kind, idx: idx).map {
+            "\(Self.dropNames304[$0.0])x\($0.1)(倉\(mats304[$0.0]))"
+        }.joined(separator: " + ")
+    }
+    private func forgeNormal311(kind: Int, idx: Int) {
+        if activeBoss309() != nil {
+            forgeMsg311 = "打Boss期間唔鍛造，完咗先"
+            return
+        }
+        guard idx < min(8, buildLv307[kind]) else {
+            forgeMsg311 = "未解鎖，需要\(kind == 0 ? "武器店" : "防具店") Lv\(idx + 1)"
+            return
+        }
+        let mats = equipMats307(kind: kind, idx: idx)
+        for m in mats where mats304[m.0] < m.1 {
+            forgeMsg311 = "材料唔夠：\(matsText311(kind: kind, idx: idx))，冇扣材料"
+            return
+        }
+        for m in mats { mats304[m.0] -= m.1 }
+        if idx == 7 {
+            let g = rollGear311(kind: kind, idx: idx)
+            gear311.append(g)
+            forgeMsg311 = "🔨 鍛造成功「\(gearText311(g))」入倉庫"
+        } else {
+            if kind == 0 { weaponStock307[idx] += 1 }
+            else { armorStock307[idx] += 1 }
+            forgeMsg311 = "🔨 鍛造成功「\(kind == 0 ? Self.weaponNames307[idx] : Self.armorNames307[idx])」入倉庫，去商店換裝"
+        }
+        lastLog304 = forgeMsg311
+        save304()
+    }
+    private func fragHave311(_ mi: Int) -> Int {
+        // 武器碎片/防具碎片/尖爪/利牙存公會物品,毛髮/硬角存frag311
+        switch mi {
+        case 0: return guildItems310[2]
+        case 1: return guildItems310[3]
+        case 2: return guildItems310[4]
+        case 4: return guildItems310[5]
+        default: return frag311[mi]
+        }
+    }
+    private func fragDeduct311(_ mi: Int, _ n: Int) {
+        switch mi {
+        case 0: guildItems310[2] -= n
+        case 1: guildItems310[3] -= n
+        case 2: guildItems310[4] -= n
+        case 4: guildItems310[5] -= n
+        default: frag311[mi] -= n
+        }
+    }
+    private func craftFrag311(kind: Int, idx: Int) {
+        // Android gear250:野獸材料x5,狂獸材料x10
+        let mi = kind == 0 ? (idx == 8 ? 2 : 4) : (idx == 8 ? 3 : 5)
+        let cost = idx == 8 ? 5 : 10
+        guard fragHave311(mi) >= cost else {
+            forgeMsg311 = "材料唔夠：\(Self.fragNames311[mi])x\(cost)（倉\(fragHave311(mi))），冇扣材料"
+            return
+        }
+        fragDeduct311(mi, cost)
+        let g = rollGear311(kind: kind, idx: idx)
+        gear311.append(g)
+        forgeMsg311 = "🔨 製造成功「\(gearText311(g))」入倉庫（-\(Self.fragNames311[mi])x\(cost)）"
+        lastLog304 = forgeMsg311
+        save304()
+    }
+    private func equipGear311(_ gearId: Int) {
+        guard let gi = gear311.firstIndex(where: { $0.id == gearId }),
+              let hi = heroes.firstIndex(where: { $0.id == shopHero307 })
+        else { return }
+        let g = gear311[gi]
+        let fee = equipFee307(kind: g.kind, idx: min(7, g.idx))
+        guard heroes[hi].gold307 >= fee else {
+            forgeMsg311 = "勇者\(hi + 1)唔夠錢換裝：身上\(heroes[hi].gold307)，換裝費\(fee)，差\(fee - heroes[hi].gold307)，冇扣錢"
+            return
+        }
+        heroes[hi].gold307 -= fee
+        coins304 = min(999_999_999, coins304 + fee)
+        if g.kind == 0 {
+            heroes[hi].atk += g.bonus - heroes[hi].weaponBonus307
+            heroes[hi].weaponBonus307 = g.bonus
+            heroes[hi].weaponCrit311 = g.crit
+            heroes[hi].weaponIdx307 = g.idx
+        } else {
+            heroes[hi].def += g.bonus - heroes[hi].armorBonus307
+            heroes[hi].maxHp += Double(g.hp - heroes[hi].armorHp311)
+            heroes[hi].hp = min(heroes[hi].maxHp, heroes[hi].hp)
+            heroes[hi].armorBonus307 = g.bonus
+            heroes[hi].armorHp311 = g.hp
+            heroes[hi].armorReduce311 = g.reduce
+            heroes[hi].armorIdx307 = g.idx
+        }
+        gear311.remove(at: gi)
+        forgeMsg311 = "⚔️ 勇者\(hi + 1)俾\(fee)DaY幣換裝費，裝上「\(gearText311(g))」（舊裝消失唔返倉）"
+        lastLog304 = forgeMsg311
+        save304()
+    }
+    private func accFee311(_ a: Acc311) -> Int {
+        // Android accFee:基礎x其他/2+商店稅,其他0就基礎x商店等級
+        let base = a.atk + a.def
+        let other = a.hp + a.reduce + a.crit + a.special
+        if other <= 0 { return max(1, base * shopLv307) }
+        return max(1, Int((Double(base * other) / 2
+            * (1 + Double(shopLv307) / 100)).rounded()))
+    }
+    private func equipAcc311(_ accId: Int) {
+        guard let ai = accs311.firstIndex(where: { $0.id == accId }),
+              let hi = heroes.firstIndex(where: { $0.id == shopHero307 })
+        else { return }
+        let a = accs311[ai]
+        let fee = accFee311(a)
+        guard heroes[hi].gold307 >= fee else {
+            forgeMsg311 = "勇者\(hi + 1)唔夠錢換飾物：身上\(heroes[hi].gold307)，更換費\(fee)，差\(fee - heroes[hi].gold307)，冇扣錢"
+            return
+        }
+        heroes[hi].gold307 -= fee
+        coins304 = min(999_999_999, coins304 + fee)
+        if heroes[hi].accKind311 >= 0 {
+            let old = Acc311(id: nextGearId311,
+                             kind: heroes[hi].accKind311,
+                             tier: heroes[hi].accTier311,
+                             atk: heroes[hi].accAtk311,
+                             def: heroes[hi].accDef311,
+                             hp: heroes[hi].accHp311,
+                             reduce: heroes[hi].accReduce311,
+                             crit: heroes[hi].accCrit311,
+                             special: heroes[hi].accSpecial311)
+            nextGearId311 += 1
+            accs311.append(old)
+            heroes[hi].atk = max(1, heroes[hi].atk - old.atk)
+            heroes[hi].def = max(0, heroes[hi].def - old.def)
+            heroes[hi].maxHp = max(10,
+                heroes[hi].maxHp - Double(old.hp))
+        }
+        heroes[hi].accKind311 = a.kind
+        heroes[hi].accTier311 = a.tier
+        heroes[hi].accAtk311 = a.atk
+        heroes[hi].accDef311 = a.def
+        heroes[hi].accHp311 = a.hp
+        heroes[hi].accReduce311 = a.reduce
+        heroes[hi].accCrit311 = a.crit
+        heroes[hi].accSpecial311 = a.special
+        heroes[hi].atk += a.atk
+        heroes[hi].def += a.def
+        heroes[hi].maxHp += Double(a.hp)
+        heroes[hi].hp = min(heroes[hi].maxHp,
+                            heroes[hi].hp + Double(a.hp))
+        accs311.remove(at: ai)
+        forgeMsg311 = "💎 勇者\(hi + 1)俾\(fee)DaY幣更換費，裝上飾物「\(accName311(a))」\(accText311(a))（舊飾物返倉庫）"
+        lastLog304 = forgeMsg311
+        save304()
+    }
+    private func wash311() {
+        guard let gi = gear311.firstIndex(
+            where: { $0.id == washGearId311 }) else {
+            forgeMsg311 = "先揀一件倉庫裝備洗煉（已裝備嘅唔洗得）"
+            return
+        }
+        let old = gear311[gi]
+        let cost = washUseGem311
+            ? (washStrong311 ? 20 : 10)
+            : (washStrong311 ? 200000 : 50000)
+        let ticketIdx = washStrong311 ? 1 : 0
+        let useTicket = washUseGem311 && guildItems310[ticketIdx] > 0
+        if washUseGem311 && !useTicket && gems309 < cost {
+            forgeMsg311 = "💎 鑽石唔夠：洗煉要\(cost)鑽，而家\(gems309)鑽，差\(cost - gems309)鑽，冇扣"
+            return
+        }
+        if !washUseGem311 && coins304 < cost {
+            forgeMsg311 = "DaY幣唔夠：洗煉要\(cost)，村長資金\(coins304)，差\(cost - coins304)，冇扣"
+            return
+        }
+        if useTicket { guildItems310[ticketIdx] -= 1 }
+        else if washUseGem311 { gems309 -= cost }
+        else { coins304 -= cost }
+        var g = rollGear311(kind: old.kind, idx: old.idx)
+        g.id = old.id
+        if washStrong311 {
+            // 強力鎖定原本特殊,鑽石強力有機會新增
+            g.special = old.special
+            if washUseGem311 && g.special == 0
+                && Double.random(in: 0..<1) < 0.007 {
+                g.special = 1
+            }
+        } else if washUseGem311 {
+            // 鑽石一般基礎維持或更高,特殊重抽可加可減
+            g.bonus = max(old.bonus, g.bonus)
+            g.crit = max(old.crit, g.crit)
+            g.hp = max(old.hp, g.hp)
+            g.reduce = max(old.reduce, g.reduce)
+        }
+        washPending311 = g
+        let costText = useTicket
+            ? "\(washStrong311 ? "強力" : "一般")洗煉券x1（免\(cost)鑽）"
+            : washUseGem311 ? "\(cost)鑽石" : "\(cost)DaY幣"
+        forgeMsg311 = "🔨 用\(costText)\(washStrong311 ? "強力" : "一般")洗煉「\(gearName311(old))」，揀保留舊屬性定換新屬性"
+        lastLog304 = forgeMsg311
+        save304()
+    }
+    private func applyRebirth311(heroId: Int) {
+        guard let hi = heroes.firstIndex(where: { $0.id == heroId }),
+              heroes[hi].lv >= 99, heroes[hi].exp >= 99 * 50,
+              heroes[hi].rebirth311 < 3 else { return }
+        rebirthConfirm311 = -1
+        heroes[hi].rebirth311 += 1
+        let coins = max(0, heroes[hi].gold307)
+        heroes[hi].gold307 = 0
+        coins304 = min(999_999_999, coins304 + coins)
+        heroes[hi].atk = max(1, heroes[hi].atk - 2 * 98)
+        heroes[hi].def = max(0, heroes[hi].def - 98)
+        heroes[hi].maxHp = max(10, heroes[hi].maxHp - 12 * 98)
+        heroes[hi].hp = heroes[hi].maxHp
+        heroes[hi].lv = 1
+        heroes[hi].exp = 0
+        heroes[hi].energy = Double(heroes[hi].maxEnergy304)
+        heroes[hi].state304 = "hunt"
+        lastLog304 = "🔥 勇者\(hi + 1)轉生完成（\(heroes[hi].rebirth311)轉）！等級還原1Lv，移速+30%，技能點+1，裝備及已點技能不變，\(coins)DaY幣歸村長"
+        save304()
+    }
+    private var forgePanel311: some View {
+        ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🔨 鍛造/洗煉/飾物").font(.headline)
+                Spacer()
+                Text("村長🪙\(coins304) 💎\(gems309)")
+                    .font(.caption.bold())
+            }
+            HStack(spacing: 6) {
+                Text("勇者：").font(.caption.bold())
+                ForEach(heroes) { hero in
+                    Button("\(hero.id + 1)") { shopHero307 = hero.id }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(shopHero307 == hero.id
+                            ? Color.green.opacity(0.7)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            Text("材料：武器碎片\(guildItems310[2]) 防具碎片\(guildItems310[3]) 野獸尖爪\(guildItems310[4]) 野獸毛髮\(frag311[3]) 狂獸利牙\(guildItems310[5]) 狂獸硬角\(frag311[5])")
+                .font(.caption2)
+            Text("洗煉券：一般\(guildItems310[0]) 強力\(guildItems310[1])（免鑽石洗煉費）")
+                .font(.caption2)
+            if !forgeMsg311.isEmpty {
+                Text(forgeMsg311).font(.caption).foregroundColor(.yellow)
+            }
+            Text("⚔️ 武器製造（材料跟Android配方）")
+                .font(.subheadline.bold())
+            ForEach(0..<8, id: \.self) { idx in
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(Self.weaponNames307[idx]) 攻擊+\(Self.weaponBonus307[idx])\(idx == 7 ? "（隨機55-155）" : "") 倉x\(weaponStock307[idx])")
+                            .font(.caption.bold())
+                        Text(matsText311(kind: 0, idx: idx))
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                    Spacer()
+                    Button("鍛造") { forgeNormal311(kind: 0, idx: idx) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+            Text("🛡️ 防具製造").font(.subheadline.bold())
+            ForEach(0..<8, id: \.self) { idx in
+                HStack(alignment: .top, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(Self.armorNames307[idx]) 防禦+\(Self.armorBonus307[idx])\(idx == 7 ? "（隨機35-70）" : "") 倉x\(armorStock307[idx])")
+                            .font(.caption.bold())
+                        Text(matsText311(kind: 1, idx: idx))
+                            .font(.caption2)
+                            .foregroundColor(.white.opacity(0.85))
+                    }
+                    Spacer()
+                    Button("鍛造") { forgeNormal311(kind: 1, idx: idx) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+            Text("🐾 碎片製造（隨機屬性）").font(.subheadline.bold())
+            ForEach([8, 9], id: \.self) { idx in
+                HStack {
+                    Text("\(Self.weaponNames307[idx])：\(Self.fragNames311[idx == 8 ? 2 : 4])x\(idx == 8 ? 5 : 10)（倉\(fragHave311(idx == 8 ? 2 : 4))）")
+                        .font(.caption)
+                    Spacer()
+                    Button("製造") { craftFrag311(kind: 0, idx: idx) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+                HStack {
+                    Text("\(Self.armorNames307[idx])：\(Self.fragNames311[idx == 8 ? 3 : 5])x\(idx == 8 ? 5 : 10)（倉\(fragHave311(idx == 8 ? 3 : 5))）")
+                        .font(.caption)
+                    Spacer()
+                    Button("製造") { craftFrag311(kind: 1, idx: idx) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+            Text("🎒 倉庫裝備（換裝/洗煉，已裝備唔喺度）")
+                .font(.subheadline.bold())
+            if gear311.isEmpty {
+                Text("倉庫冇隨機屬性裝備，鍛造龍骨/龍鱗/野獸/狂獸裝先有")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(gear311) { g in
+                HStack(alignment: .top, spacing: 6) {
+                    Text("\(washGearId311 == g.id ? "☑️ " : "")\(gearText311(g))")
+                        .font(.caption)
+                    Spacer()
+                    Button("換裝") { equipGear311(g.id) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                    Button("揀洗煉") { washGearId311 = g.id }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+            HStack(spacing: 6) {
+                Button(washUseGem311 ? "☑ 鑽石洗煉" : "☐ 鑽石洗煉") {
+                    washUseGem311 = true
+                }
+                Button(!washUseGem311 ? "☑ DaY幣洗煉" : "☐ DaY幣洗煉") {
+                    washUseGem311 = false
+                }
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            HStack(spacing: 6) {
+                Button(washStrong311 ? "☑ 強力" : "☐ 強力") {
+                    washStrong311 = true
+                }
+                Button(!washStrong311 ? "☑ 一般" : "☐ 一般") {
+                    washStrong311 = false
+                }
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+            Text(washUseGem311
+                 ? "強力20鑽鎖定特殊有機會新增；一般10鑽基礎維持或更高特殊重抽。有洗煉券自動免鑽"
+                 : "強力20萬DaY幣鎖定特殊唔新增；一般5萬DaY幣全數值隨機")
+                .font(.caption2)
+            Button("🔨 洗煉揀中裝備") { wash311() }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            if let pend = washPending311,
+               let old = gear311.first(where: { $0.id == pend.id }) {
+                Text("洗煉結果\n舊屬性：\(gearText311(old))\n新屬性：\(gearText311(pend))")
+                    .font(.caption).foregroundColor(.yellow)
+                HStack(spacing: 6) {
+                    Button("保留舊屬性") { washPending311 = nil }
+                    Button("換新屬性") {
+                        if let gi = gear311.firstIndex(
+                            where: { $0.id == pend.id }) {
+                            gear311[gi] = pend
+                        }
+                        washPending311 = nil
+                        forgeMsg311 = "🔨 洗煉換上新屬性：\(gearText311(pend))"
+                        save304()
+                    }
+                }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            }
+            Text("💎 倉庫飾物（Boss掉落）").font(.subheadline.bold())
+            if accs311.isEmpty {
+                Text("倉庫冇飾物，打野獸呀努75%/狂獸毛毛50%掉")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(accs311) { a in
+                HStack(alignment: .top, spacing: 6) {
+                    Text("\(accName311(a)) \(accText311(a)) 更換費\(accFee311(a))")
+                        .font(.caption)
+                    Spacer()
+                    Button("裝備") { equipAcc311(a.id) }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+            HStack {
+                Spacer()
+                Button("關閉") { showForge311 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        }
+        .frame(maxWidth: 350, maxHeight: 560)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
     private func heroPanel304(_ hero: Hero304) -> some View {
         ScrollView {
         VStack(alignment: .leading, spacing: 6) {
@@ -1353,7 +1913,7 @@ struct TownView: View {
                 Image(heroImage309(hero.job305))
                     .resizable().scaledToFit().frame(width: 56, height: 56)
                 VStack(alignment: .leading) {
-                    Text("勇者\(hero.id + 1)　\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305])　Lv\(hero.lv)")
+                    Text("勇者\(hero.id + 1)　\(Self.gradeNames309[hero.grade309])級\(Self.jobNames305[hero.job305])　Lv\(hero.lv)\(hero.rebirth311 > 0 ? " \(hero.rebirth311)轉⭐" : "")")
                         .font(.headline)
                     Text("\(stateText304(hero))・\(Self.zoneNames308[hero.zone308])").font(.caption)
                         .foregroundColor(.secondary)
@@ -1374,7 +1934,29 @@ struct TownView: View {
                      : Double(hero.exp) / Double(max(1, hero.expNeed304)),
                      color: .blue)
             Text("🪙 勇者DaY幣 \(hero.gold307)　🧪 藥水 x\(hero.potions)（150DaY幣/支，回150，血<60%自動飲，少過5支自己買補到10）")
-            Text("⚔️ 武器：\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")（攻擊+\(hero.weaponBonus307)）　🛡️ 防具：\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")（防禦+\(hero.armorBonus307)）")
+            Text("⚔️ 武器：\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")（攻擊+\(hero.weaponBonus307)\(hero.weaponCrit311 > 0 ? " 暴擊+\(hero.weaponCrit311)%" : "")）　🛡️ 防具：\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")（防禦+\(hero.armorBonus307)\(hero.armorHp311 > 0 ? " 血+\(hero.armorHp311)" : "")\(hero.armorReduce311 > 0 ? " 減傷+\(hero.armorReduce311)%" : "")）")
+            Text("💎 飾物：\(hero.accKind311 >= 0 ? Self.accNames311[hero.accTier311][hero.accKind311] : "冇")\(hero.accKind311 >= 0 ? "（攻+\(hero.accAtk311) 防+\(hero.accDef311) 血+\(hero.accHp311) 減傷+\(hero.accReduce311)% 暴擊+\(hero.accCrit311)%\(hero.accSpecial311 > 0 ? " 之心增傷+\(hero.accSpecial311)%" : "")）" : "，Boss掉落，鍛造頁裝備")")
+                .font(.caption)
+            if hero.lv >= 99 && hero.rebirth311 < 3 {
+                if hero.exp >= 99 * 50 {
+                    Button(rebirthConfirm311 == hero.id
+                           ? "🔥 再確定轉生（等級還原1Lv，裝備技能不變，DaY幣歸村長，移速+30%，技能點+1，無法中止）"
+                           : "🔥 轉生（第\(hero.rebirth311 + 1)轉，最高3轉）") {
+                        if rebirthConfirm311 == hero.id {
+                            applyRebirth311(heroId: hero.id)
+                        } else {
+                            rebirthConfirm311 = hero.id
+                        }
+                    }
+                    .font(.caption.bold()).buttonStyle(.bordered)
+                } else {
+                    Text("🔥 轉生：Lv99經驗儲滿\(99 * 50)先可以轉，而家\(hero.exp)/\(99 * 50)（移速每轉+30%，技能點每轉+1）")
+                        .font(.caption).foregroundColor(.yellow)
+                }
+            } else if hero.rebirth311 >= 3 {
+                Text("⭐ 已轉滿3次，移速+90%，額外技能點+3")
+                    .font(.caption).foregroundColor(.yellow)
+            }
             if hero.holyLeft306 > 0 {
                 Text("✨ 聖光守護：減傷\(hero.holyReduce306)% 剩\(Int(hero.holyLeft306))秒")
                     .font(.caption).foregroundColor(.yellow)
@@ -1522,7 +2104,15 @@ struct TownView: View {
                             weaponBonus307: $0.weaponBonus307,
                             armorBonus307: $0.armorBonus307,
                             zone308: $0.zone308,
-                            grade309: $0.grade309)
+                            grade309: $0.grade309,
+                            rebirth311: $0.rebirth311,
+                            weaponCrit311: $0.weaponCrit311,
+                            armorHp311: $0.armorHp311,
+                            armorReduce311: $0.armorReduce311,
+                            acc311: [$0.accKind311, $0.accTier311,
+                                     $0.accAtk311, $0.accDef311,
+                                     $0.accHp311, $0.accReduce311,
+                                     $0.accCrit311, $0.accSpecial311])
             },
             coins: coins304, mats: mats304, kills: kills286,
             shopLv307: shopLv307, buildLv307: buildLv307,
@@ -1540,7 +2130,9 @@ struct TownView: View {
             guildQuest310: guildQuest310,
             guildAdv310: guildAdv310,
             guildBossDaily310: guildBossDaily310,
-            guildNotice310: guildNotice310)
+            guildNotice310: guildNotice310,
+            gear311: gear311, accs311: accs311,
+            frag311: frag311, nextGearId311: nextGearId311)
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "town304_save_v1")
         }
@@ -1586,6 +2178,14 @@ struct TownView: View {
             guildBossDaily310 = v
         }
         guildNotice310 = save.guildNotice310 ?? ""
+        gear311 = save.gear311 ?? []
+        accs311 = save.accs311 ?? []
+        if let v = save.frag311, v.count == 7 {
+            frag311 = v.map { max(0, $0) }
+        }
+        nextGearId311 = max(save.nextGearId311 ?? 0,
+            (gear311.map { $0.id }.max() ?? -1) + 1,
+            (accs311.map { $0.id }.max() ?? -1) + 1)
         restoreAdv310()
         // v309招募勇者:存檔多過5位要補返入隊,唔洗進度
         while heroes.count < save.heroes.count {
@@ -1637,9 +2237,23 @@ struct TownView: View {
             heroes[i].potions = max(0, s.potions)
             heroes[i].gold307 = max(0, s.gold307 ?? 40)
             heroes[i].weaponIdx307 = (s.weaponIdx307 ?? -1) >= 0
-                && (s.weaponIdx307 ?? -1) < 8 ? (s.weaponIdx307 ?? -1) : -1
+                && (s.weaponIdx307 ?? -1) < 10 ? (s.weaponIdx307 ?? -1) : -1
             heroes[i].armorIdx307 = (s.armorIdx307 ?? -1) >= 0
-                && (s.armorIdx307 ?? -1) < 8 ? (s.armorIdx307 ?? -1) : -1
+                && (s.armorIdx307 ?? -1) < 10 ? (s.armorIdx307 ?? -1) : -1
+            heroes[i].rebirth311 = min(3, max(0, s.rebirth311 ?? 0))
+            heroes[i].weaponCrit311 = max(0, s.weaponCrit311 ?? 0)
+            heroes[i].armorHp311 = max(0, s.armorHp311 ?? 0)
+            heroes[i].armorReduce311 = max(0, s.armorReduce311 ?? 0)
+            if let a = s.acc311, a.count == 8, a[0] >= 0, a[0] < 4 {
+                heroes[i].accKind311 = a[0]
+                heroes[i].accTier311 = min(2, max(0, a[1]))
+                heroes[i].accAtk311 = max(0, a[2])
+                heroes[i].accDef311 = max(0, a[3])
+                heroes[i].accHp311 = max(0, a[4])
+                heroes[i].accReduce311 = max(0, a[5])
+                heroes[i].accCrit311 = max(0, a[6])
+                heroes[i].accSpecial311 = max(0, a[7])
+            }
             heroes[i].weaponBonus307 = heroes[i].weaponIdx307 >= 0
                 ? max(0, s.weaponBonus307 ?? 0) : 0
             heroes[i].armorBonus307 = heroes[i].armorIdx307 >= 0
@@ -1740,6 +2354,8 @@ struct TownView: View {
                 speedMul309 *= 1 + Double(
                     25 + 5 * heroes[hi].skillLvs305[2]) / 100
             }
+            speedMul309 *= 1 + Double(
+                heroes[hi].rebirth311 * 30) / 100
             let step = min(dist, 0.085 * speedMul309 * dt)
             heroes[hi].x = min(max(heroes[hi].x + dx / dist * step, 0.05), 0.95)
             heroes[hi].y = min(max(heroes[hi].y + dy / dist * step, 0.05), 0.95)
@@ -1762,12 +2378,26 @@ struct TownView: View {
             let dropRate = kind == 1 ? 50 : 75
             var msg = "🐾 勇者\(hi + 1) 擊殺\(bossName309(kind))！"
             if Int.random(in: 0..<100) < dropRate {
-                mats304[5] += 2 // 飾物未搬暫以魔晶x2代替,明講
-                msg += "掉落飾物（iOS飾物未開放，暫入魔晶x2）"
+                let acc = rollAcc311(tier: kind)
+                accs311.append(acc)
+                msg += "掉落飾物「\(accName311(acc))」入倉庫：\(accText311(acc))"
             } else {
                 let consolation = kind == 1 ? 500 : 400
                 coins304 = min(999_999_999, coins304 + consolation)
                 msg += "冇掉飾物，安慰金\(consolation)DaY幣入村長袋"
+            }
+            // 波波自選:iOS未有煉獄門檻,Boss擊殺掉野獸/狂獸材料
+            let matMul311 = [1, 1, 2, 3, 5, 10][bossDiff309]
+            if kind == 0 {
+                if Bool.random() { guildItems310[4] += matMul311
+                    msg += "，野獸尖爪x\(matMul311)" }
+                else { frag311[3] += matMul311
+                    msg += "，野獸毛髮x\(matMul311)" }
+            } else {
+                if Bool.random() { guildItems310[5] += matMul311
+                    msg += "，狂獸利牙x\(matMul311)" }
+                else { frag311[5] += matMul311
+                    msg += "，狂獸硬角x\(matMul311)" }
             }
             if kind == 1 && Int.random(in: 0..<100) < 90 {
                 let rewardMul = [1, 1, 2, 3, 5, 10][bossDiff309]
@@ -1832,9 +2462,11 @@ struct TownView: View {
     // v305 技能框架:暴擊基礎10%暴傷200%跟Android
     private func critRoll305(_ hi: Int = -1) -> Bool {
         var rate = 10
-        if hi >= 0 && hi < heroes.count
-            && heroes[hi].job305 == 5 {
-            rate += 5 * heroes[hi].skillLvs305[0] // 陰暗暴擊
+        if hi >= 0 && hi < heroes.count {
+            rate += heroes[hi].weaponCrit311 + heroes[hi].accCrit311
+            if heroes[hi].job305 == 5 {
+                rate += 5 * heroes[hi].skillLvs305[0] // 陰暗暴擊
+            }
         }
         return Int.random(in: 0..<100) < rate
     }
@@ -2734,6 +3366,11 @@ struct TownView: View {
             }
         }
         var taken = max(1, raw - heroes[hi].effDef306)
+        let reduce311 = min(90, heroes[hi].armorReduce311
+            + heroes[hi].accReduce311)
+        if reduce311 > 0 {
+            taken = max(1, taken * (100 - reduce311) / 100)
+        }
         if heroes[hi].holyLeft306 > 0 {
             taken = max(1, taken
                 * (100 - heroes[hi].holyReduce306) / 100)
@@ -3962,9 +4599,21 @@ struct TownView: View {
             guildMsg310 = "冒險團要啱啱4隻勇者，而家揀咗\(advSel310.count)隻"
             return
         }
-        // iOS未有轉生系統,勇者轉生數當0,4/6/12小時門檻暫時達唔到,唔扮達到
-        if advHours310 >= 4 {
-            guildMsg310 = "⚠️ \(advHours310)小時要轉生勇者（4h最少3隻1轉、6h最少1隻3轉99級、12h最少2隻3轉99級），iOS轉生系統未搬，暫時出發唔到，唔扣任何嘢"
+        let sel = heroes.filter { advSel310.contains($0.id) }
+        let cnt1 = sel.filter { $0.rebirth311 >= 1 }.count
+        let cnt3 = sel.filter {
+            $0.rebirth311 >= 3 && $0.lv >= 99
+        }.count
+        if advHours310 == 4 && cnt1 < 3 {
+            guildMsg310 = "⚠️ 4小時最少3隻1轉勇者，而家揀咗\(cnt1)隻1轉，唔扣任何嘢"
+            return
+        }
+        if advHours310 == 6 && cnt3 < 1 {
+            guildMsg310 = "⚠️ 6小時最少1隻3轉99級勇者，而家揀咗\(cnt3)隻，唔扣任何嘢"
+            return
+        }
+        if advHours310 == 12 && cnt3 < 2 {
+            guildMsg310 = "⚠️ 12小時最少2隻3轉99級勇者，而家揀咗\(cnt3)隻，唔扣任何嘢"
             return
         }
         let ids = Array(advSel310)
@@ -4357,7 +5006,7 @@ struct TownView: View {
                         Text("門檻：最少2隻3轉99級勇者").font(.caption2)
                     }
                     ForEach(heroes) { hero in
-                        Button("\(advSel310.contains(hero.id) ? "☑️" : "⬜") 勇者\(hero.id + 1) \(Self.jobNames305[hero.job305]) Lv\(hero.lv)") {
+                        Button("\(advSel310.contains(hero.id) ? "☑️" : "⬜") 勇者\(hero.id + 1) \(Self.jobNames305[hero.job305]) Lv\(hero.lv)\(hero.rebirth311 > 0 ? " \(hero.rebirth311)轉" : "")") {
                             if advSel310.contains(hero.id) {
                                 advSel310.remove(hero.id)
                             } else if advSel310.count < 4 {
