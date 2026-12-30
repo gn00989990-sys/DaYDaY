@@ -21,6 +21,9 @@ final class Store: ObservableObject {
     @Published var data: AppData {
         didSet { save() }
     }
+    /// v294 班次鬧鐘狀態（讀返 pending 先寫，唔扮已排好）
+    @Published var shiftAlarmStatus294: String = "未查"
+    @Published var shiftAlarmDenied294: Bool = false
     private var loading = true
 
     init() {
@@ -421,18 +424,32 @@ final class Store: ObservableObject {
         for a in data.anniversaries { scheduleAnniversary(a) }
         scheduleShiftAlarms()
     }
-    /// v1-274 班次鬧鐘(Android v1-258~269對齊):每班次時間+提早,
-    /// 跟更表排未來60日本地通知。iOS唔可以全屏響鈴,靜音/專注可靜咗。
+    /// v294 班次鬧鐘：每班次時間+提早，跟更表排未來60日，
+    /// 最近50個封頂（iOS pending 上限64，留位俾事件提醒）。
+    /// 開鬧鐘先拎通知權限；拒絕就狀態寫未啟用，唔扮已排好。
     func scheduleShiftAlarms() {
         let center = UNUserNotificationCenter.current()
+        let alarms = data.settings.shiftAlarms
         center.getPendingNotificationRequests { reqs in
             let old = reqs.map(\.identifier).filter { $0.hasPrefix("shift-alarm-") }
             center.removePendingNotificationRequests(withIdentifiers: old)
-            let alarms = self.data.settings.shiftAlarms
-            guard !alarms.isEmpty else { return }
+            guard !alarms.isEmpty else {
+                Task { @MainActor in
+                    self.shiftAlarmStatus294 = "未啟用：未設定任何班次鬧鐘"
+                    self.shiftAlarmDenied294 = false
+                }
+                return
+            }
             center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
-                guard granted else { return }
+                guard granted else {
+                    Task { @MainActor in
+                        self.shiftAlarmStatus294 = "未啟用：通知權限未開，請去 iPhone 設定開啟 DaYDaY 通知"
+                        self.shiftAlarmDenied294 = true
+                    }
+                    return
+                }
                 let cal = Calendar.hk
+                var jobs: [(String, String, String, Date)] = []
                 for offset in 0..<60 {
                     guard let day = cal.date(byAdding: .day, value: offset, to: Date().dayStart) else { continue }
                     let name = self.rawShift(on: day)
@@ -444,15 +461,90 @@ final class Store: ObservableObject {
                     guard let fire0 = cal.date(bySettingHour: h, minute: m, second: 0, of: day) else { continue }
                     let fire = fire0.addingTimeInterval(-Double(early) * 60)
                     guard fire > Date() else { continue }
+                    jobs.append(("shift-alarm-\(day.key)-\(name)",
+                                 "⏰ DaYDaY \(self.shiftLabel(name))班",
+                                 early > 0 ? "提早\(early)分鐘提醒" : "班次鬧鐘", fire))
+                }
+                jobs.sort { $0.3 < $1.3 }
+                let capped = Array(jobs.prefix(50))
+                let group = DispatchGroup()
+                for (id, title, body, fire) in capped {
                     let content = UNMutableNotificationContent()
-                    content.title = "⏰ DaYDaY \(self.shiftLabel(name))班"
-                    content.body = early > 0 ? "提早\(early)分鐘提醒" : "班次鬧鐘"
+                    content.title = title
+                    content.body = body
                     content.sound = .default
+                    if #available(iOS 15.0, *) { content.interruptionLevel = .timeSensitive }
                     let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+                    group.enter()
                     center.add(UNNotificationRequest(
-                        identifier: "shift-alarm-\(day.key)-\(name)",
-                        content: content,
-                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+                        identifier: id, content: content,
+                        trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))) { _ in
+                        group.leave()
+                    }
+                }
+                group.notify(queue: .main) { self.refreshShiftAlarmStatus294() }
+            }
+        }
+    }
+    /// 讀返 pending 寫狀態：權限、已排數、下一個鬧鐘
+    func refreshShiftAlarmStatus294() {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            center.getPendingNotificationRequests { reqs in
+                let mine = reqs.filter { $0.identifier.hasPrefix("shift-alarm-") }
+                let next = mine.compactMap { req -> (Date, String)? in
+                    guard let t = req.trigger as? UNCalendarNotificationTrigger,
+                          let d = t.nextTriggerDate() else { return nil }
+                    return (d, req.content.title)
+                }.sorted { $0.0 < $1.0 }.first
+                let df = DateFormatter()
+                df.locale = Locale(identifier: "zh_Hant_HK")
+                df.dateFormat = "M月d日 HH:mm"
+                let text: String
+                let denied: Bool
+                switch settings.authorizationStatus {
+                case .authorized, .provisional, .ephemeral:
+                    denied = false
+                    if let next {
+                        text = "權限已開｜已排 \(mine.count) 個｜下一個 \(df.string(from: next.0)) \(next.1)"
+                    } else {
+                        text = "權限已開｜已排 0 個（未來60日冇啱班次）"
+                    }
+                case .denied:
+                    denied = true
+                    text = "未啟用：通知權限已拒絕，請去 iPhone 設定開啟 DaYDaY 通知"
+                default:
+                    denied = false
+                    text = "未啟用：通知權限未申請，設定班次鬧鐘嗰陣會彈出申請"
+                }
+                Task { @MainActor in
+                    self.shiftAlarmStatus294 = text
+                    self.shiftAlarmDenied294 = denied
+                }
+            }
+        }
+    }
+    /// 測試鬧鐘：1分鐘後響，驗權限+聲
+    func testShiftAlarm294() {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else {
+                Task { @MainActor in
+                    self.shiftAlarmStatus294 = "未啟用：通知權限未開，測試鬧鐘冇排"
+                    self.shiftAlarmDenied294 = true
+                }
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "⏰ DaYDaY 測試鬧鐘"
+            content.body = "聽到聲即係通知權限同聲都正常"
+            content.sound = .default
+            if #available(iOS 15.0, *) { content.interruptionLevel = .timeSensitive }
+            center.add(UNNotificationRequest(
+                identifier: "shift-alarm-test294", content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false))) { _ in
+                Task { @MainActor in
+                    self.shiftAlarmStatus294 = "測試鬧鐘已排：1分鐘後響，請鎖屏等"
                 }
             }
         }

@@ -69,6 +69,7 @@ struct ContentView: View {
         .foregroundColor(store.data.settings.fluorescentEnabled
             ? Color(hex: store.data.settings.fluorescentHex) : nil)
         .onAppear {
+            store.scheduleShiftAlarms()   // v294 開App重排班次鬧鐘（未設定就唔彈權限）
             if store.data.settings.appLockEnabled && !locked {
                 locked = true
                 authenticate()

@@ -93,6 +93,23 @@ extension View {
     }
 }
 
+// MARK: - v1-293 立體掣(跟Android:撳落凹入、放手彈返)
+// 只做縮放/位移/陰影/光暗,唔郁label本身排版;
+// List入面照舊用.borderless,唔用呢個style,保住v292各自反應。
+struct Press3D293: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1)
+            .offset(y: configuration.isPressed ? 2 : 0)
+            .brightness(configuration.isPressed ? -0.08 : 0)
+            .shadow(color: .black.opacity(configuration.isPressed ? 0.12 : 0.30),
+                    radius: configuration.isPressed ? 1 : 3,
+                    x: 0, y: configuration.isPressed ? 1 : 3)
+            .animation(.spring(response: 0.28, dampingFraction: 0.55),
+                       value: configuration.isPressed)
+    }
+}
+
 // MARK: - v1-289 月曆/備忘錄切換條(跟Android:年月下面,
 // 左邊漩渦圖標,月曆藍/備忘錄灰,㩒邊個邊個變藍)
 struct HomeSwitchBar289: View {
@@ -120,7 +137,7 @@ struct HomeSwitchBar289: View {
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Press3D293())
     }
 }
 
@@ -192,11 +209,18 @@ struct CalendarView: View {
     // v1-287 月曆全部掣同一半透明底色膠囊,突顯少少唔搶背景圖,
     // 用自己背景相都睇得到(工具箱/天氣/今月/語音/搜索/分享同一隻色)
     private func capsule287<V: View>(_ content: V) -> some View {
+        // v1-293 立體膠囊:上淺下深漸變+頂部高光+底邊陰影,跟Android掣
         content
             .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(Color(hex: settings.softHex).opacity(0.72))
+            .background(LinearGradient(
+                colors: [Color.white.opacity(0.85),
+                         Color(hex: settings.softHex).opacity(0.88),
+                         Color(hex: settings.softHex).opacity(0.62)],
+                startPoint: .top, endPoint: .bottom))
             .foregroundColor(ink)
             .clipShape(Capsule())
+            .overlay(Capsule().stroke(Color.white.opacity(0.65), lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 2.5, x: 0, y: 2)
     }
     private func gridDays(for monthDate: Date) -> [Date] {
         let cal = Calendar.hk
@@ -449,6 +473,7 @@ struct CalendarView: View {
         Button { showSettings286 = true } label: {
             capsule287(Text("🧰").font(.system(size: fs(15))))
         }
+        .buttonStyle(Press3D293())
         .accessibilityLabel(store.t("settings"))
     }
     private var weatherButton290: some View {
@@ -457,6 +482,7 @@ struct CalendarView: View {
                 .font(.system(size: fs(15), weight: .semibold))
                 .lineLimit(1).fixedSize())
         }
+        .buttonStyle(Press3D293())
         .accessibilityLabel(store.t("weather"))
     }
     private var titleRow290: some View {
@@ -465,12 +491,14 @@ struct CalendarView: View {
                 capsule287(Image(systemName: "chevron.left")
                     .font(.system(size: fs(13), weight: .bold)))
             }
+            .buttonStyle(Press3D293())
             Text(title).font(.system(size: fs(20), weight: .bold))
                 .foregroundColor(ink).lineLimit(1).fixedSize()
             Button { step(1) } label: {
                 capsule287(Image(systemName: "chevron.right")
                     .font(.system(size: fs(13), weight: .bold)))
             }
+            .buttonStyle(Press3D293())
         }
     }
     private var modeMenu290: some View {
@@ -479,6 +507,7 @@ struct CalendarView: View {
                 Button { goCurrent() } label: {
                     capsule287(Text("↩").font(.caption.bold()))
                 }
+                .buttonStyle(Press3D293())
             }
             Menu {
                 ForEach(HomeMode.allCases, id: \.self) { m in
@@ -488,6 +517,7 @@ struct CalendarView: View {
                 capsule287(Text(mode.label).font(.subheadline.bold())
                     .lineLimit(1).fixedSize())
             }
+            .buttonStyle(Press3D293())
         }
     }
     private var header: some View {
@@ -545,13 +575,20 @@ struct CalendarView: View {
                 HStack(spacing: 6) {
                     if settings.shiftEnabled {
                         ForEach(store.allShiftNames, id: \.self) { name in
-                            Text(store.shiftLabel(name))
-                                .font(.system(size: fs(12), weight: .bold))
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(store.shiftColor(name).opacity(highlightShift == name ? 1 : 0.25))
-                                .foregroundColor(highlightShift == name ? store.textColor(on: store.shiftColor(name)) : ink)
-                                .clipShape(Capsule())
-                                .onTapGesture { highlightShift = (highlightShift == name ? nil : name) }
+                            // v1-293 班次chip立體掣:漸變+高光,撳落凹彈
+                            Button { highlightShift = (highlightShift == name ? nil : name) } label: {
+                                Text(store.shiftLabel(name))
+                                    .font(.system(size: fs(12), weight: .bold))
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(LinearGradient(
+                                        colors: [store.shiftColor(name).opacity(highlightShift == name ? 1 : 0.45),
+                                                 store.shiftColor(name).opacity(highlightShift == name ? 0.75 : 0.22)],
+                                        startPoint: .top, endPoint: .bottom))
+                                    .foregroundColor(highlightShift == name ? store.textColor(on: store.shiftColor(name)) : ink)
+                                    .clipShape(Capsule())
+                                    .overlay(Capsule().stroke(Color.white.opacity(0.55), lineWidth: 1))
+                            }
+                            .buttonStyle(Press3D293())
                         }
                     }
                 }
@@ -562,12 +599,15 @@ struct CalendarView: View {
                 NavigationLink { MoneyView() } label: {
                     capsule287(Text("🧮 \(store.t("money"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
+                .buttonStyle(Press3D293())
                 NavigationLink { DiaryView(date: Date().dayStart) } label: {
                     capsule287(Text("📓 \(store.t("diary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
+                .buttonStyle(Press3D293())
                 NavigationLink { AnniversaryListView() } label: {
                     capsule287(Text("🎂 \(store.t("anniversary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
+                .buttonStyle(Press3D293())
             }
             .fixedSize()
         }
@@ -587,14 +627,111 @@ struct CalendarView: View {
         .padding(.horizontal, 4)
     }
 
+    // v1-293 跨日橫條(跟Android):跨日事項唔再逐格chip,
+    // 喺嗰行拉一條橫條跨實際日子,跨週自動斷開續落下一行,
+    // 兩端用◀▶標示仲有續。色跟事項類別(代辦綠/重要紅/一般主題色,
+    // 事項本身冇自訂色欄位)。每行最多2條lane,多出嚟嘅以+N標示,
+    // 撳入嗰日睇得返全部,唔會唔見咗。
+    struct Span293: Identifiable {
+        let id: String
+        let event: CalEvent
+        let startCol: Int
+        let endCol: Int
+        let lane: Int
+        let before: Bool
+        let after: Bool
+    }
+    private func spanBars293(week: [Date]) -> (bars: [Span293], overflow: Int) {
+        var segs: [(CalEvent, Int, Int, Bool, Bool)] = []
+        for e in store.data.events where e.durationDays > 0 {
+            var col = 0
+            while col < 7 {
+                if e.occurs(on: week[col]) {
+                    var end = col
+                    while end + 1 < 7 && e.occurs(on: week[end + 1]) { end += 1 }
+                    let before = e.occurs(on: week[col].adding(days: -1))
+                    let after = e.occurs(on: week[end].adding(days: 1))
+                    segs.append((e, col, end, before, after))
+                    col = end + 1
+                } else { col += 1 }
+            }
+        }
+        segs.sort { $0.1 != $1.1 ? $0.1 < $1.1 : $0.2 > $1.2 }
+        var laneEnd = [-1, -1]
+        var bars: [Span293] = []
+        var overflow = 0
+        for seg in segs {
+            if let lane = laneEnd.firstIndex(where: { $0 < seg.1 }) {
+                laneEnd[lane] = seg.2
+                bars.append(Span293(id: "\(seg.0.id)-\(seg.1)", event: seg.0,
+                                    startCol: seg.1, endCol: seg.2, lane: lane,
+                                    before: seg.3, after: seg.4))
+            } else { overflow += 1 }
+        }
+        return (bars, overflow)
+    }
+    private func spanColor293(_ e: CalEvent) -> Color {
+        switch e.kind {
+        case .todo: return Color(hex: "#2F9E44")
+        case .important: return Color(hex: "#D64545")
+        case .normal: return Color(hex: settings.themeHex)
+        }
+    }
+    private func weekRow293(days: [Date], monthRef: Date?) -> some View {
+        let (bars, overflow) = spanBars293(week: days)
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 2) {
+                ForEach(days, id: \.self) { day in
+                    DayCell(day: day,
+                            inMonth: monthRef == nil || Calendar.hk.component(.month, from: day) == Calendar.hk.component(.month, from: monthRef!),
+                            highlightShift: highlightShift, hideSpan293: true)
+                        .frame(maxWidth: .infinity)
+                        .onTapGesture { selectedDay = day }
+                }
+            }
+            GeometryReader { geo in
+                let cellW = (geo.size.width - 12) / 7
+                ForEach(bars) { bar in
+                    let w = CGFloat(bar.endCol - bar.startCol + 1) * cellW
+                        + CGFloat(bar.endCol - bar.startCol) * 2
+                    Text((bar.before ? "◀" : "☐") + bar.event.iconDisplay + bar.event.title + (bar.after ? " ▶" : ""))
+                        .font(.system(size: fs(8.5), weight: .bold))
+                        .strikethrough(bar.event.kind == .todo && bar.event.done)
+                        .lineLimit(1)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 4)
+                        .frame(width: w, height: 13, alignment: .leading)
+                        .background(LinearGradient(
+                            colors: [spanColor293(bar.event).opacity(0.95),
+                                     spanColor293(bar.event).opacity(0.75)],
+                            startPoint: .top, endPoint: .bottom))
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .opacity(bar.event.kind == .todo && bar.event.done ? 0.55 : 0.92)
+                        .offset(x: CGFloat(bar.startCol) * (cellW + 2),
+                                y: 43 + CGFloat(bar.lane) * 14)
+                        .onTapGesture { selectedDay = days[bar.startCol] }
+                }
+                if overflow > 0 {
+                    Text("+\(overflow)")
+                        .font(.system(size: fs(8), weight: .bold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 3)
+                        .background(Color.black.opacity(0.55))
+                        .clipShape(Capsule())
+                        .offset(x: geo.size.width - 24, y: 43)
+                }
+            }
+            .frame(height: 74)
+        }
+    }
+
     private var monthView: some View {
         VStack(spacing: 2) {
             weekdayHeader
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(gridDays(for: month), id: \.self) { day in
-                    DayCell(day: day, inMonth: Calendar.hk.component(.month, from: day) == Calendar.hk.component(.month, from: month),
-                            highlightShift: highlightShift)
-                        .onTapGesture { selectedDay = day }
+            VStack(spacing: 2) {
+                ForEach(0..<6, id: \.self) { row in
+                    weekRow293(days: Array(gridDays(for: month)[row * 7..<(row + 1) * 7]),
+                               monthRef: month)
                 }
             }
             .padding(.horizontal, 4)
@@ -668,13 +805,8 @@ struct CalendarView: View {
     private var weekView: some View {
         VStack(spacing: 2) {
             weekdayHeader
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
-                ForEach(weekDays, id: \.self) { day in
-                    DayCell(day: day, inMonth: true, highlightShift: highlightShift)
-                        .onTapGesture { selectedDay = day }
-                }
-            }
-            .padding(.horizontal, 4)
+            weekRow293(days: weekDays, monthRef: nil)
+                .padding(.horizontal, 4)
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { v in
             if v.translation.width < -40 { anchorDay = anchorDay.adding(days: 7) }
@@ -726,64 +858,144 @@ struct CalendarView: View {
     }
 
     // 本月事務: this month's events + anniversaries (Android parity)
+    // v1-293:淨顯示顯示緊嗰個月發生嘅事項(跨月入嚟嘅照計,
+    // 跟Android截圖),完成咗嘅代辦唔顯示;字加大跟Android卡片
+    // (圖標+日期/班次行+標題),代辦右邊剔格撳完成即刻消失,
+    // 完成咗嘅喺撳入嗰日嘅日詳情仲睇得返同取消完成。
     private var monthAffairs: some View {
         let affairs = store.monthAffairs(month)
-        return VStack(alignment: .leading, spacing: 4) {
+        let evs293 = affairs.events.filter { !($0.kind == .todo && $0.done) }
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Text("📋 \(store.t("monthAffairs"))").font(.headline).foregroundColor(ink)
+                Text("📋 \(store.t("monthAffairs"))")
+                    .font(.system(size: fs(17), weight: .bold)).foregroundColor(ink)
                 Spacer()
-                // v1-286 跟APK本月事務標題列:左至右語音/搜索/分享
-                // v1-287 三個同一半透明底色膠囊,自己背景都睇得到
                 Button { showVoice = true } label: {
                     capsule287(Text("🗣️").font(.system(size: fs(14))))
                 }
+                .buttonStyle(Press3D293())
                 .accessibilityLabel(store.t("voice"))
                 Button { showSearch = true } label: {
                     capsule287(Text("🔍").font(.system(size: fs(14))))
                 }
+                .buttonStyle(Press3D293())
                 .accessibilityLabel(store.t("search"))
                 Button { showShareChoice289 = true } label: {
                     capsule287(Text("分享").font(.subheadline.bold()))
                 }
+                .buttonStyle(Press3D293())
                 .accessibilityLabel("分享")
             }
-            if affairs.events.isEmpty && affairs.anniversaries.isEmpty {
-                Text("本月未有事務").font(.caption).foregroundColor(.secondary)
+            if evs293.isEmpty && affairs.anniversaries.isEmpty {
+                Text("本月未有事務").font(.subheadline).foregroundColor(.secondary)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(affairs.events) { e in
-                        HStack {
-                            Text("\(Calendar.hk.component(.day, from: e.start))日").font(.caption.bold()).foregroundColor(ink)
-                            Text(e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : ""))
-                            Text(e.iconDisplay + e.title).font(.caption).lineLimit(1).foregroundColor(ink)
-                            Spacer()
-                            if !e.location.isEmpty { Text(e.location).font(.caption2).foregroundColor(.secondary) }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { selectedDay = e.start }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(evs293) { e in
+                        affairCard293(e)
                     }
                     ForEach(affairs.anniversaries) { a in
                         let next = a.nextDate(from: Calendar.hk.date(
                             from: Calendar.hk.dateComponents([.year, .month], from: month)) ?? month)
-                        HStack {
-                            Text("\(Calendar.hk.component(.day, from: next))日").font(.caption.bold()).foregroundColor(ink)
-                            Text("\(a.icon)\(a.name)").font(.caption).lineLimit(1).foregroundColor(ink)
+                        HStack(spacing: 10) {
+                            Text(a.icon).font(.system(size: fs(26)))
+                                .frame(width: 44, height: 44)
+                                .background(Color.white.opacity(0.75))
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("\(next.key) \(weekdayName293(next))")
+                                    .font(.system(size: fs(13))).foregroundColor(ink.opacity(0.85))
+                                Text(a.name)
+                                    .font(.system(size: fs(16), weight: .semibold))
+                                    .foregroundColor(ink).lineLimit(2)
+                            }
                             Spacer()
                             if a.showCountdown {
-                                Text(a.countdownText).font(.caption2).foregroundColor(.secondary)
+                                Text(a.countdownText)
+                                    .font(.system(size: fs(13), weight: .bold))
+                                    .foregroundColor(ink)
                             }
                         }
+                        .padding(10)
+                        .background(LinearGradient(
+                            colors: [Color(hex: "#F9A8D4").opacity(0.85),
+                                     Color(hex: "#EC4899").opacity(0.65)],
+                            startPoint: .top, endPoint: .bottom))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                        .shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 2)
                         .contentShape(Rectangle())
                         .onTapGesture { selectedDay = next }
                     }
                 }
+                .padding(.bottom, 4)
             }
         }
         .padding(.horizontal)
-        .frame(maxHeight: 170)
+        .frame(maxHeight: 230)
+    }
+    private func weekdayName293(_ d: Date) -> String {
+        let names = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"]
+        return names[Calendar.hk.component(.weekday, from: d) - 1]
+    }
+    private func affairCard293(_ e: CalEvent) -> some View {
+        let cal = Calendar.hk
+        let totalDays = e.durationDays + 1
+        let shift = settings.shiftEnabled ? store.shift(on: e.start) : ""
+        let dateLine = e.durationDays > 0
+            ? "\(e.start.key) \(weekdayName293(e.start))\(shift.isEmpty ? "" : " · \(shift)班") · \(cal.component(.month, from: e.start))月\(cal.component(.day, from: e.start))日–\(cal.component(.month, from: e.end))月\(cal.component(.day, from: e.end))日 · 共\(totalDays)日"
+            : "\(e.start.key) \(weekdayName293(e.start))\(shift.isEmpty ? "" : " · \(shift)班")"
+        let cardColor: Color = e.kind == .todo ? Color(hex: "#2F9E44")
+            : (e.kind == .important ? Color(hex: "#D64545") : Color(hex: settings.themeHex))
+        return HStack(spacing: 10) {
+            Text(e.iconDisplay.isEmpty ? (e.kind == .todo ? "✅" : "📌") : e.iconDisplay)
+                .font(.system(size: fs(26)))
+                .frame(width: 44, height: 44)
+                .background(Color.white.opacity(0.75))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(dateLine)
+                    .font(.system(size: fs(13))).foregroundColor(.white.opacity(0.92))
+                    .lineLimit(2)
+                Text((e.kind == .important ? "★ " : "") + e.title
+                     + (e.kind == .todo ? "（代辦）" : ""))
+                    .font(.system(size: fs(16), weight: .semibold))
+                    .foregroundColor(.white).lineLimit(2)
+                if !e.location.isEmpty {
+                    Text("📍 \(e.location)")
+                        .font(.system(size: fs(13))).foregroundColor(.white.opacity(0.9))
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+            if e.kind == .todo {
+                // v1-293 代辦剔格加返右邊:撳完成即刻喺本月事務消失,
+                // 日詳情入面仲有得取消完成,唔會唔見咗搵唔返
+                Button {
+                    var copy = e; copy.done = true; store.upsertEvent(copy)
+                } label: {
+                    Image(systemName: "square")
+                        .font(.system(size: fs(26), weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(Press3D293())
+                .accessibilityLabel("完成代辦")
+            }
+        }
+        .padding(10)
+        .background(LinearGradient(
+            colors: [cardColor.opacity(0.92), cardColor.opacity(0.68)],
+            startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14)
+            .stroke(Color.white.opacity(0.45), lineWidth: 1))
+        .shadow(color: .black.opacity(0.22), radius: 3, x: 0, y: 2)
+        .contentShape(Rectangle())
+        .onTapGesture { selectedDay = e.start }
     }
 }
+
 
 struct DayID: Identifiable { let date: Date; var id: String { date.key } }
 
@@ -795,6 +1007,7 @@ struct DayCell: View {
     let day: Date
     let inMonth: Bool
     let highlightShift: String?
+    var hideSpan293: Bool = false // v1-293 跨日事項由橫條顯示,格入面唔重覆chip
 
     private var settings: AppSettings { store.data.settings }
     private var shift: String { store.shift(on: day) }   // "" when shiftEnabled == false
@@ -823,7 +1036,7 @@ struct DayCell: View {
     var body: some View {
         let holiday = store.holiday(on: day)
         let isToday = day.key == Date().key
-        let evs = store.events(on: day)
+        let evs = store.events(on: day).filter { !hideSpan293 || $0.durationDays == 0 }
         let annivs = store.anniversaries(on: day)
         let money289 = dayMoney289
         let hasMoney289 = money289.income > 0 || money289.expense > 0

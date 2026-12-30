@@ -133,7 +133,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 V1-292").foregroundColor(.secondary)
+                                Text("現在使用版本 V1-293").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -303,7 +303,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.292").foregroundColor(.secondary)
+            Text("現在使用版本 1.293").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -330,7 +330,7 @@ struct SettingsView: View {
                 if connected {
                   HStack(spacing: 28) {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                     Button("下載還原") { cloudAction {
                         CloudSync.shared.beginRestoreGuard287(provider)
                         if let local = store.exportData() {
@@ -351,16 +351,16 @@ struct SettingsView: View {
                         }
                         return "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
                     } }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                   }
                   Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
-                      .buttonStyle(.borderless)
+                      .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                   Button("中斷連接", role: .destructive) { confirmDisconnect291 = provider }
                       .buttonStyle(.borderless)
                       .foregroundColor(.red)
                 } else {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                 }
             }.disabled(cloudBusy)
             // v1-288 即時狀態+錯誤碼,影相查邊步斷(唔含token)
@@ -405,7 +405,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.292").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.293").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -609,7 +609,22 @@ struct SettingsView: View {
                         .labelsHidden()
                 }
             }
-            Text("跟更表排未來60日。iOS係通知加聲，唔係全屏響鈴，靜音／專注模式可能會靜咗，重要日子請另設電話鬧鐘。")
+            Text(store.shiftAlarmStatus294)
+                .font(.caption).foregroundColor(store.shiftAlarmDenied294 ? .red : .secondary)
+                .onAppear { store.refreshShiftAlarmStatus294() }
+            HStack {
+                Button("🔔 測試鬧鐘（1分鐘後）") { store.testShiftAlarm294() }
+                    .font(.caption)
+                Spacer()
+                if store.shiftAlarmDenied294 {
+                    Button("去 iPhone 設定開通知") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }.font(.caption)
+                }
+            }
+            Text("跟更表排未來60日、最近50個。iOS係通知加聲，唔係全屏響鈴，靜音／專注模式可能會靜咗，重要日子請另設電話鬧鐘。")
                 .font(.caption).foregroundColor(.secondary)
         }
     }
@@ -886,7 +901,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.292",
+            "app_version": "iOS 1.293",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
