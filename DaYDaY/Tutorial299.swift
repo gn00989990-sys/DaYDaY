@@ -10,7 +10,7 @@ import SwiftUI
 // 舊用戶（更新前已揀語言）第一次開 v299 會一次過當全部睇咗，
 // 唔會突然彈返晒出嚟；淨係新安裝先自動逐個出。
 
-enum TutorialKind299: String, CaseIterable, Identifiable {
+enum TutorialKind299: String, CaseIterable, Identifiable, Hashable {
     case language, home, cloud, shift, tag, search, voice
     var id: String { rawValue }
     var manualLabel: String {
@@ -293,13 +293,15 @@ enum TutorialArrowsSpec300 {
 struct TutorialArrows300: View {
     let kind: TutorialKind299
     let page: Int
+    private var specs301: [TutorialArrowSpec300] {
+        TutorialArrowsSpec300.specs(kind: kind, page: page)
+    }
     var body: some View {
         GeometryReader { geo in
-            ForEach(Array(TutorialArrowsSpec300.specs(kind: kind, page: page)
-                .enumerated()), id: \.offset) { _, spec in
-                TutorialArrow300(spec: spec)
-                    .position(x: geo.size.width * spec.x,
-                              y: geo.size.height * spec.y)
+            ForEach(specs301.indices, id: \.self) { i in
+                TutorialArrow300(spec: specs301[i])
+                    .position(x: geo.size.width * specs301[i].x,
+                              y: geo.size.height * specs301[i].y)
             }
         }
         .ignoresSafeArea()
@@ -330,13 +332,20 @@ private struct TutorialArrow300: View {
 /// 睇完/跳過 pop 返手冊揀單。唔再留喺揀教學畫面教。
 struct ManualTutorialDest300<Content: View>: View {
     let kind: TutorialKind299
-    @ViewBuilder var content: () -> Content
+    let content: Content
     @Environment(\.dismiss) private var dismiss
     @State private var showCard = false
 
+    // v301 明寫init,content即刻砌好存值,唔存closure
+    // (存closure會撞actor隔離/Sendable檢查,v300編譯失敗嫌疑之一)
+    init(kind: TutorialKind299, @ViewBuilder content: () -> Content) {
+        self.kind = kind
+        self.content = content()
+    }
+
     var body: some View {
         ZStack {
-            content()
+            content
             if showCard {
                 TutorialCard299(kind: kind, primaryTitle: "完成",
                                 allowSkip: true,

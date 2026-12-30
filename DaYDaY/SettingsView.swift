@@ -149,7 +149,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 1.300").foregroundColor(.secondary)
+                                Text("現在使用版本 1.301").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -214,7 +214,8 @@ struct SettingsView: View {
             // v300 入咗模擬新用戶:閂設定版,等揀語言畫面出嚟
             .onReceive(NotificationCenter.default.publisher(
                 for: Sim300.enteredNotification)) { _ in
-                dismiss288()
+                // v301 onReceive closure唔保證MainActor隔離,明寫assumeIsolated
+                MainActor.assumeIsolated { dismiss288() }
             }
             .alert("🚫 測試模式免費刪廣告中", isPresented: $showTestModeInfo) {
                 Button("知道") {}
@@ -278,24 +279,30 @@ struct SettingsView: View {
         .navigationTitle("🎓 新手教學手冊")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $manualDest300) { kind in
-            // AnyView包住:三個分支view型別唔同,唔好俾switch型別推斷出事
-            switch kind {
-            case .language:
-                AnyView(ManualTutorialDest300(kind: .language) {
-                    List { languageSection288 }.homeList288()
-                        .navigationTitle("🌐 多語言")
-                })
-            case .cloud:
-                AnyView(ManualTutorialDest300(kind: .cloud) {
-                    List { cloudSection287 }.homeList288()
-                        .navigationTitle("☁️ 雲端同步")
-                })
-            default:
-                AnyView(ManualTutorialDest300(kind: .shift) {
-                    shiftSettingsPage299
-                }
-                .onDisappear { ManualTut300.suppressShiftCard = false })
+            manualDestView301(kind)
+        }
+    }
+
+    // v301 手冊跳頁目的地:用普通函數switch+return AnyView,
+    // 唔好喺ViewBuilder closure入面switch俾型別推斷/隔離出事
+    // (v300 Codemagic SwiftCompile喺呢度switch附近失敗)。
+    private func manualDestView301(_ kind: TutorialKind299) -> AnyView {
+        switch kind {
+        case .language:
+            return AnyView(ManualTutorialDest300(kind: .language) {
+                List { languageSection288 }.homeList288()
+                    .navigationTitle("🌐 多語言")
+            })
+        case .cloud:
+            return AnyView(ManualTutorialDest300(kind: .cloud) {
+                List { cloudSection287 }.homeList288()
+                    .navigationTitle("☁️ 雲端同步")
+            })
+        default:
+            return AnyView(ManualTutorialDest300(kind: .shift) {
+                shiftSettingsPage299
             }
+            .onDisappear { ManualTut300.suppressShiftCard = false })
         }
     }
 
@@ -451,7 +458,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.300").foregroundColor(.secondary)
+            Text("現在使用版本 1.301").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -585,7 +592,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.300").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.301").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -1086,7 +1093,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.300",
+            "app_version": "iOS 1.301",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -1577,7 +1584,11 @@ struct DeveloperPanelView: View {
                 Button("取消", role: .cancel) { simConfirmStep300 = 0 }
                 Button("開始測試", role: .destructive) {
                     simConfirmStep300 = 0
-                    if let err = Sim300.enter(store: store) {
+                    // v301 Sim300.enter係@MainActor,alert掣明寫assumeIsolated
+                    let enterError301 = MainActor.assumeIsolated {
+                        Sim300.enter(store: store)
+                    }
+                    if let err = enterError301 {
                         simError300 = err
                     } else {
                         dismiss()

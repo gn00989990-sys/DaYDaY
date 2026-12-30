@@ -56,7 +56,9 @@ enum Sim300 {
         return out.sorted()
     }
     private static func fileSize(_ url: URL) -> Int? {
-        (try? fm.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return nil }
+        return size.intValue
     }
     private static func copyTree(from root: URL, to dest: URL,
                                  excludingTop: Set<String> = []) throws -> [String: Int] {
@@ -225,7 +227,13 @@ enum ManualTut300 {
             defaults.string(forKey: "tut300.manualPending")
                 .flatMap { TutorialKind299(rawValue: $0) }
         }
-        set { defaults.set(newValue?.rawValue, forKey: "tut300.manualPending") }
+        set {
+            if let raw = newValue?.rawValue {
+                defaults.set(raw, forKey: "tut300.manualPending")
+            } else {
+                defaults.removeObject(forKey: "tut300.manualPending")
+            }
+        }
     }
     static var returnToManual: Bool {
         get { defaults.bool(forKey: "tut300.returnManual") }
@@ -276,7 +284,10 @@ struct SimBanner300: View {
             Button("取消", role: .cancel) { confirmStep = 0 }
             Button("結束測試，還原資料", role: .destructive) {
                 confirmStep = 0
-                errorText = Sim300.exit(store: store)
+                // v301 Sim300.exit係@MainActor,alert掣明寫assumeIsolated
+                errorText = MainActor.assumeIsolated {
+                    Sim300.exit(store: store)
+                }
             }
         } message: {
             Text("還原成功先會刪快照；失敗會保留快照俾你再試。")
