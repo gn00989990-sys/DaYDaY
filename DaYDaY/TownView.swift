@@ -169,6 +169,21 @@ final class PlayerView289: UIView {
 // 村長用目錄價買裝備入倉代替鍛造扣材料;龍骨劍/龍鱗甲
 // 暫用目錄固定基礎值55/35,隨機屬性/特殊未搬;現有勇者
 // 遷移俾40DaY幣起步(Android新勇者40+隨機0-60)。
+// v308 iOS城鎮四區野怪+怪獸群:森林/荒地/火山/冰雪四區
+// (左上/右上/左下/右下,區界係iOS正規化座標估算未驗證),
+// 每區常駐5-7隻即時補位,怪種跟Android MONSTERS 16種,
+// 圖跟Android MON_SPRITE對應表借圖(灰燼魔像用自己圖),
+// 野怪名隱藏淨血條。數值跟Android原文:tier機率40/30/20/10,
+// 血(30/55/75/110+區x14+隨機0-20),攻(4/7/10/14+區x2),
+// DaY幣8+隨機0-17+tierx6+區x5,經驗10+tierx8+區x4,
+// 掉落分區表,藥草x3,30%額外材料,怪獸的血普通5%/
+// tier>=2 15%/怪群30%。警戒40放棄56換算/410約0.098/0.137
+// 估算未驗證。普通怪最多3勇者鎖定,追5秒打唔到放棄轉怪。
+// 怪獸群:總等級50先出,每8分鐘一波(入城鎮重計),每區5隻
+// 喺離中心最遠角出,血減半(diff降1級,iOS煉魔未搬全x1),
+// 優先打群未清唔打普通怪,群怪向中心推進。未搬:煉魔難度
+// 介面(全容易x1)、指定區介面(自由分區,每區上限10未觸發)、
+// 同區死3次冷卻(iOS未有死亡)、寶箱受擊、天數成長(day-1)x3。
 struct TownView: View {
     var onExit287: () -> Void = {}
     private struct Hero304: Identifiable {
@@ -201,6 +216,10 @@ struct TownView: View {
         var galeAtkPct306 = 0
         var galeMovePct306 = 0
         var galeLeft306 = 0.0
+        var zone308 = 0
+        var chaseId308 = -1
+        var chaseTime308 = 0.0
+        var blacklist308 = Set<Int>()
         var gold307 = 40
         var weaponIdx307 = -1
         var armorIdx307 = -1
@@ -244,6 +263,11 @@ struct TownView: View {
         var tauntHero306 = -1
         var atkDownPct306 = 0
         var atkDownLeft306 = 0.0
+        var zone308 = 0
+        var type308 = 0
+        var invader308 = false
+        var aggroHero308 = -1
+        var atkCd308 = 0.0
     }
     private struct Float305: Identifiable {
         let id: Int
@@ -264,6 +288,7 @@ struct TownView: View {
         var armorIdx307: Int? = nil
         var weaponBonus307: Int? = nil
         var armorBonus307: Int? = nil
+        var zone308: Int? = nil
     }
     private struct TownSave304: Codable {
         var heroes: [HeroSave304]
@@ -275,7 +300,20 @@ struct TownView: View {
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
-    private static let monNames304 = ["史萊姆", "哥布林", "野狼", "骷髏兵"]
+    private static let monNames308 = [
+        "史萊姆", "哥布林", "野狼", "骷髏兵",
+        "巨鉗蟹", "章魚", "海盜骷髏", "深海巨獸",
+        "熔岩史萊姆", "火蜥蜴", "灰燼魔像", "炎魔",
+        "雪狼", "冰晶怪", "霜巨人", "冰龍幼崽"] // Android原文
+    private static let zoneNames308 = ["🌲 森林區", "🏜️ 荒地區",
+                                       "🌋 火山區", "❄️ 冰雪區"]
+    // Android MON_SPRITE借圖對應表原文
+    private static let monSprite308 = [0, 1, 2, 3, 4, 5, 3, 4,
+                                       6, 1, 3, 6, 7, 0, 2, 7]
+    // 區界正規化座標估算:左上森林/右上荒地/左下火山/右下冰雪
+    private static let zoneRect308: [(Double, Double, Double, Double)] = [
+        (0.06, 0.06, 0.42, 0.38), (0.58, 0.06, 0.94, 0.38),
+        (0.06, 0.58, 0.42, 0.94), (0.58, 0.58, 0.94, 0.94)]
     // v305 職業跟勇者圖:0劍士1騎士2弓手3法師4牧師
     private static let jobNames305 = ["劍士", "騎士", "弓手", "法師", "牧師"]
     private static let jobBase305 = [(14, 120, 5), (11, 135, 10),
@@ -325,14 +363,16 @@ struct TownView: View {
     private let innY304 = 0.42
 
     @State private var heroes: [Hero304] = (0..<5).map { i in
+        // 出生位對返所屬區:森林/荒地/冰雪/火山/森林
         let pos: [(Double, Double)] = [(0.20, 0.25), (0.80, 0.25),
-                                       (0.20, 0.75), (0.80, 0.75), (0.50, 0.62)]
+                                       (0.80, 0.75), (0.20, 0.75), (0.35, 0.25)]
         let base = TownView.jobBase305[i]
         var hero = Hero304(id: i, x: pos[i].0, y: pos[i].1,
                            hp: Double(base.1), maxHp: Double(base.1),
                            atk: base.0, def: base.2,
                            lv: 1, exp: 0, energy: 100, potions: 5)
         hero.job305 = i
+        hero.zone308 = [0, 1, 3, 2, 0][i] // Android開game四區循環
         return hero
     }
     @State private var floats305: [Float305] = []
@@ -353,6 +393,8 @@ struct TownView: View {
     @State private var armorStock307 = [Int](repeating: 0, count: 8)
     @State private var loaded304 = false
     @State private var nextMonId286 = 0
+    @State private var wildTarget308 = [0, 0, 0, 0]
+    @State private var invasionClock308 = 0.0
     @State private var tickCount289 = 0
     @State private var timer289: Timer? = nil
 
@@ -374,12 +416,28 @@ struct TownView: View {
                             .foregroundColor(.white).clipShape(Capsule())
                             .position(x: CGFloat(innX304) * w,
                                       y: CGFloat(innY304) * h)
+                        ForEach(0..<4, id: \.self) { z in
+                            Text(Self.zoneNames308[z])
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Color.black.opacity(0.35))
+                                .foregroundColor(.white).clipShape(Capsule())
+                                .position(
+                                    x: CGFloat((Self.zoneRect308[z].0
+                                        + Self.zoneRect308[z].2) / 2) * w,
+                                    y: CGFloat(z < 2 ? 0.035 : 0.965) * h)
+                        }
                         ForEach(mons) { m in
                             VStack(spacing: 1) {
                                 hpBar286(frac: m.hp / m.maxHp, color: .red)
-                                Image("town_mon\(m.tier304)_286")
+                                Image(monImage308(m))
                                     .resizable().scaledToFit()
-                                    .frame(width: w * 0.13, height: w * 0.13)
+                                    .frame(width: w * (m.invader308 ? 0.15 : 0.13),
+                                           height: w * (m.invader308 ? 0.15 : 0.13))
+                                    .overlay(Circle()
+                                        .stroke(Color.red.opacity(
+                                            m.invader308 ? 0.9 : 0),
+                                            lineWidth: 2))
                             }
                             .position(x: CGFloat(m.x) * w, y: CGFloat(m.y) * h)
                         }
@@ -431,7 +489,7 @@ struct TownView: View {
                                         .foregroundColor(.white).clipShape(Capsule())
                                 }
                                 Spacer()
-                                Text("🪙 \(coins304)　擊殺 \(kills286)")
+                                Text("🪙 \(coins304)　擊殺 \(kills286)　\(invasionText308())")
                                     .font(.caption.bold())
                                     .padding(.horizontal, 10).padding(.vertical, 5)
                                     .background(Color.black.opacity(0.35))
@@ -470,6 +528,7 @@ struct TownView: View {
             if v > 1.25 { onExit287() }
         })
         .onAppear {
+            invasionClock308 = 0 // 開game重計怪群,跟Android
             load304()
             if mons.isEmpty { respawn286() }
             startTimer289()
@@ -768,7 +827,7 @@ struct TownView: View {
                 VStack(alignment: .leading) {
                     Text("勇者\(hero.id + 1)　\(Self.jobNames305[hero.job305])　Lv\(hero.lv)")
                         .font(.headline)
-                    Text(stateText304(hero)).font(.caption)
+                    Text("\(stateText304(hero))・\(Self.zoneNames308[hero.zone308])").font(.caption)
                         .foregroundColor(.secondary)
                 }
                 Spacer()
@@ -913,7 +972,8 @@ struct TownView: View {
                             weaponIdx307: $0.weaponIdx307,
                             armorIdx307: $0.armorIdx307,
                             weaponBonus307: $0.weaponBonus307,
-                            armorBonus307: $0.armorBonus307)
+                            armorBonus307: $0.armorBonus307,
+                            zone308: $0.zone308)
             },
             coins: coins304, mats: mats304, kills: kills286,
             shopLv307: shopLv307, buildLv307: buildLv307,
@@ -971,6 +1031,9 @@ struct TownView: View {
             if let lvs = s.skillLvs305, lvs.count == 4 {
                 heroes[i].skillLvs305 = lvs.map { min(5, max(0, $0)) }
             }
+            if let z = s.zone308, z >= 0, z < 4 {
+                heroes[i].zone308 = z
+            }
             heroes[i].energy = min(Double(heroes[i].maxEnergy304),
                                    max(0, s.energy))
             heroes[i].potions = max(0, s.potions)
@@ -986,34 +1049,79 @@ struct TownView: View {
         }
     }
 
-    private func respawn286() {
-        while mons.count < 6 {
-            var bestX = Double.random(in: 0.10...0.90)
-            var bestY = Double.random(in: 0.10...0.90)
-            var bestScore = -1.0
-            for _ in 0..<8 {
-                let cx = Double.random(in: 0.10...0.90)
-                let cy = Double.random(in: 0.10...0.90)
-                let score = heroes.map { hypot($0.x - cx, $0.y - cy) }.min() ?? 1
-                if score > bestScore {
-                    bestScore = score
-                    bestX = cx
-                    bestY = cy
-                }
-                if score > 0.22 { break }
-            }
-            // Android野怪tier機率:40/30/20/10,血跟tier
-            let roll = Int.random(in: 0..<100)
-            let tier = roll < 40 ? 0 : roll < 70 ? 1 : roll < 90 ? 2 : 3
-            let baseHp = [30.0, 55.0, 75.0, 110.0][tier]
-            let hp = baseHp + Double(Int.random(in: 0...20))
-            mons.append(Mon286(id: nextMonId286,
-                               x: bestX, y: bestY,
-                               hp: hp, maxHp: hp,
-                               wander: Double.random(in: 0...6.28),
-                               tier304: tier))
-            nextMonId286 += 1
+    private func monImage308(_ m: Mon286) -> String {
+        if m.type308 == 10 { return "town_mon10_308" } // 灰燼魔像自己圖
+        let sp = Self.monSprite308[min(15, max(0, m.type308))]
+        return sp < 4 ? "town_mon\(sp)_286" : "town_mon\(sp)_308"
+    }
+    private func invasionText308() -> String {
+        let totalLv = heroes.reduce(0) { $0 + $1.lv }
+        if mons.contains(where: { $0.invader308 }) {
+            return "🚨怪獸群\(mons.filter { $0.invader308 }.count)隻"
         }
+        if totalLv < 50 { return "怪群:總等級\(totalLv)/50" }
+        let left = max(0, 480 - Int(invasionClock308))
+        return "怪群:\(left / 60):\(String(format: "%02d", left % 60))"
+    }
+    private func spawnMon308(zone: Int, invader: Bool) {
+        let roll = Int.random(in: 0..<100)
+        let tier = roll < 40 ? 0 : roll < 70 ? 1 : roll < 90 ? 2 : 3
+        let base = [30.0, 55.0, 75.0, 110.0][tier]
+        // Android:(base+區x14+隨機0-20)x能力倍率x血比例;煉魔未搬x1
+        let hp = max(1, ((base + Double(zone * 14)
+            + Double(Int.random(in: 0...20)))
+            * (invader ? 0.5 : 1.0)).rounded())
+        let r = Self.zoneRect308[zone]
+        var x = Double.random(in: r.0...r.2)
+        var y = Double.random(in: r.1...r.3)
+        if invader {
+            // 離中心最遠角,跟Android invasionSpawn
+            x = (zone == 0 || zone == 2) ? r.0 + 0.02 : r.2 - 0.02
+            y = zone < 2 ? r.1 + 0.02 : r.3 - 0.02
+            x += Double.random(in: 0...0.03) * (x < 0.5 ? 1 : -1)
+            y += Double.random(in: 0...0.03) * (y < 0.5 ? 1 : -1)
+        } else {
+            for _ in 0..<8 {
+                let cx = Double.random(in: r.0...r.2)
+                let cy = Double.random(in: r.1...r.3)
+                x = cx; y = cy
+                if (heroes.map { hypot($0.x - cx, $0.y - cy) }
+                    .min() ?? 1) > 0.15 { break }
+            }
+        }
+        var mon = Mon286(id: nextMonId286, x: x, y: y, hp: hp,
+                         maxHp: hp,
+                         wander: Double.random(in: 0...6.28),
+                         tier304: tier)
+        mon.zone308 = zone
+        mon.type308 = zone * 4 + tier
+        mon.invader308 = invader
+        mons.append(mon)
+        nextMonId286 += 1
+    }
+    private func respawn286() { ensureWilds308() }
+    private func ensureWilds308() {
+        for z in 0..<4 {
+            if wildTarget308[z] < 5 || wildTarget308[z] > 7 {
+                wildTarget308[z] = 5 + Int.random(in: 0..<3)
+            }
+            var cnt = mons.filter {
+                $0.zone308 == z && !$0.invader308
+            }.count
+            while cnt < wildTarget308[z] {
+                spawnMon308(zone: z, invader: false)
+                cnt += 1
+            }
+        }
+    }
+    private func spawnInvasion308() {
+        // Android:總等級50先出,上一波未清唔疊,每區5隻血減半
+        guard heroes.reduce(0, { $0 + $1.lv }) >= 50 else { return }
+        guard !mons.contains(where: { $0.invader308 }) else { return }
+        for z in 0..<4 {
+            for _ in 0..<5 { spawnMon308(zone: z, invader: true) }
+        }
+        lastLog304 = "🚨 怪物群襲擊城鎮！所有勇者即刻去打最近嘅野怪群！"
     }
 
     private func moveToward304(_ hi: Int, tx: Double, ty: Double,
@@ -1031,29 +1139,40 @@ struct TownView: View {
         return dist
     }
 
-    private func killReward304(hi: Int, tier: Int) {
-        // 尾刀先有經驗/DaY幣/掉落,跟Android森林區(zone0)公式
-        let gold = 8 + Int.random(in: 0..<18) + tier * 6
-        let expGain = 10 + tier * 8
+    private func killReward304(hi: Int, mon: Mon286) {
+        let tier = mon.tier304
+        let zone = mon.zone308
+        // 尾刀先有,跟Android公式:幣+tierx6+區x5,經驗+tierx8+區x4
+        let gold = 8 + Int.random(in: 0..<18) + tier * 6 + zone * 5
+        let expGain = 10 + tier * 8 + zone * 4
         heroes[hi].gold307 = min(999_999_999, heroes[hi].gold307 + gold) // Android:打怪DaY幣入勇者袋
         heroes[hi].exp += expGain
+        // 掉落分區表跟Android原文
         let drop: Int
-        switch tier {
-        case 0: drop = Int.random(in: 0..<100) < 70 ? 1 : 0
-        case 1: drop = Int.random(in: 0..<100) < 50 ? 2 : 4
-        case 2: drop = Int.random(in: 0..<100) < 70 ? 3 : 0
-        default: drop = Int.random(in: 0..<100) < 35 ? 5 : 4
+        let dr = Int.random(in: 0..<100)
+        switch zone {
+        case 0:
+            drop = tier == 0 ? (dr < 70 ? 1 : 0)
+                : tier == 1 ? (dr < 50 ? 2 : 4)
+                : tier == 2 ? (dr < 70 ? 3 : 0)
+                : (dr < 35 ? 5 : 4)
+        case 1:
+            drop = tier >= 2 ? (dr < 45 ? 5 : 3) : (dr < 60 ? 3 : 1)
+        case 2:
+            drop = tier >= 2 ? (dr < 50 ? 5 : 4) : (dr < 70 ? 4 : 2)
+        default:
+            drop = tier >= 2 ? (dr < 40 ? 5 : 3) : (dr < 55 ? 0 : 3)
         }
         let dropQty = drop == 0 ? 3 : 1
         mats304[drop] += dropQty
         if Int.random(in: 0..<100) < 30 {
             mats304[Int.random(in: 0..<3)] += 1
         }
-        let bloodChance = tier >= 2 ? 15 : 5
+        let bloodChance = mon.invader308 ? 30 : tier >= 2 ? 15 : 5
         if Int.random(in: 0..<100) < bloodChance {
             mats304[6] += 1
         }
-        lastLog304 = "勇者\(hi + 1) 打贏\(Self.monNames304[tier])，"
+        lastLog304 = "勇者\(hi + 1) 打贏\(mon.invader308 ? "怪獸群・" : "")\(Self.monNames308[mon.type308])（\(Self.zoneNames308[zone])），"
             + "+\(gold) DaY幣入勇者袋、經驗\(expGain)、"
             + "「\(Self.dropNames304[drop])」x\(dropQty)"
         while heroes[hi].lv < 99
@@ -1087,10 +1206,10 @@ struct TownView: View {
         else { return true }
         mons[mi].hp -= Double(max(1, dmg))
         if mons[mi].hp <= 0 {
-            let tier = mons[mi].tier304
+            let dead = mons[mi]
             mons.remove(at: mi)
             kills286 += 1
-            killReward304(hi: hi, tier: tier)
+            killReward304(hi: hi, mon: dead)
             respawn286()
             return true
         }
@@ -1458,26 +1577,98 @@ struct TownView: View {
     private func tick286() {
         let dt = 0.1
         tickCount289 += 1
+        // 怪獸群每8分鐘一波,跟Android invasionClock
+        invasionClock308 += dt
+        while invasionClock308 >= 480 {
+            invasionClock308 -= 480
+            spawnInvasion308()
+        }
         for i in mons.indices {
             mons[i].tauntLeft306 = max(0, mons[i].tauntLeft306 - dt)
             mons[i].atkDownLeft306 = max(0, mons[i].atkDownLeft306 - dt)
             if mons[i].atkDownLeft306 <= 0 { mons[i].atkDownPct306 = 0 }
-            if mons[i].tauntLeft306 > 0 && mons[i].tauntHero306 >= 0
-                && mons[i].tauntHero306 < heroes.count
-                && heroes[mons[i].tauntHero306].state304 == "hunt" {
-                // 嘲諷:強制行向施展騎士,跟Android強制攻擊
-                let th = heroes[mons[i].tauntHero306]
-                let dx = th.x - mons[i].x
-                let dy = th.y - mons[i].y
+            mons[i].atkCd308 = max(0, mons[i].atkCd308 - dt)
+            // 警戒40放棄56換算/410,估算未驗證
+            let aggroR308 = 40.0 / 410
+            let leashR308 = 56.0 / 410
+            if mons[i].tauntLeft306 > 0 {
+                mons[i].aggroHero308 = mons[i].tauntHero306
+            }
+            if mons[i].aggroHero308 >= 0 {
+                let ah = mons[i].aggroHero308
+                if ah >= heroes.count
+                    || heroes[ah].state304 != "hunt"
+                    || (mons[i].tauntLeft306 <= 0
+                        && hypot(heroes[ah].x - mons[i].x,
+                                 heroes[ah].y - mons[i].y) > leashR308) {
+                    mons[i].aggroHero308 = -1
+                }
+            }
+            if mons[i].aggroHero308 < 0 {
+                var bestD = aggroR308
+                for qi in heroes.indices
+                where heroes[qi].state304 == "hunt" {
+                    let d = hypot(heroes[qi].x - mons[i].x,
+                                  heroes[qi].y - mons[i].y)
+                    if d <= bestD {
+                        bestD = d
+                        mons[i].aggroHero308 = qi
+                    }
+                }
+            }
+            var destX308: Double? = nil
+            var destY308: Double? = nil
+            if mons[i].aggroHero308 >= 0 {
+                destX308 = heroes[mons[i].aggroHero308].x
+                destY308 = heroes[mons[i].aggroHero308].y
+            } else if mons[i].invader308 {
+                destX308 = innX304 // 群怪向中心推進;寶箱未搬
+                destY308 = innY304
+            }
+            if let dx308 = destX308, let dy308 = destY308 {
+                let dx = dx308 - mons[i].x
+                let dy = dy308 - mons[i].y
                 let d = hypot(dx, dy)
-                if d > 0.07 {
-                    mons[i].x = min(max(mons[i].x + dx / d * 0.05 * dt, 0.06), 0.94)
-                    mons[i].y = min(max(mons[i].y + dy / d * 0.05 * dt, 0.06), 0.94)
+                let stopD = mons[i].aggroHero308 >= 0 ? 0.07 : 0.05
+                if d > stopD {
+                    let sp = mons[i].invader308 ? 0.04 : 0.05
+                    mons[i].x = min(max(mons[i].x + dx / d * sp * dt,
+                                        0.04), 0.96)
+                    mons[i].y = min(max(mons[i].y + dy / d * sp * dt,
+                                        0.04), 0.96)
+                } else if mons[i].aggroHero308 >= 0
+                            && mons[i].atkCd308 <= 0 {
+                    // 怪自己1秒一下攻擊,唔再靠勇者出招先反擊
+                    mons[i].atkCd308 = 1
+                    let victim = mons[i].aggroHero308
+                    let monAtk = [4, 7, 10, 14][mons[i].tier304]
+                        + mons[i].zone308 * 2 // Android:攻+區x2
+                    var taken = max(1, monAtk
+                                    + Int.random(in: 0...4)
+                                    - heroes[victim].effDef306)
+                    if mons[i].atkDownLeft306 > 0 {
+                        taken = max(1, taken
+                            * (100 - mons[i].atkDownPct306) / 100)
+                    }
+                    if heroes[victim].holyLeft306 > 0 {
+                        taken = max(1, taken
+                            * (100 - heroes[victim].holyReduce306) / 100)
+                    }
+                    if heroes[victim].undyingLeft306 > 0 {
+                        taken = max(1, taken
+                            * (100 - heroes[victim].undyingReduce306) / 100)
+                    }
+                    heroes[victim].hp = max(1, heroes[victim].hp
+                                            - Double(taken))
                 }
             } else {
+                // 野怪喺自己區遊蕩,唔入村唔出區
                 mons[i].wander += Double.random(in: -0.25...0.25)
-                mons[i].x = min(max(mons[i].x + cos(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
-                mons[i].y = min(max(mons[i].y + sin(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
+                let r = Self.zoneRect308[mons[i].zone308]
+                mons[i].x = min(max(mons[i].x
+                    + cos(mons[i].wander) * 0.02 * dt, r.0), r.2)
+                mons[i].y = min(max(mons[i].y
+                    + sin(mons[i].wander) * 0.02 * dt, r.1), r.3)
             }
         }
         // 不滅聖盾光環:半徑50內自動上減傷,出範圍即冇,跟Android
@@ -1523,7 +1714,7 @@ struct TownView: View {
                 }
             }
         }
-        var claimed289 = Set<Int>()
+        var claimed308: [Int: Int] = [:] // 每隻怪鎖定人數
         for hi in heroes.indices {
             heroes[hi].atkCd = max(0, heroes[hi].atkCd - dt)
             for slot in 0..<4 {
@@ -1589,21 +1780,64 @@ struct TownView: View {
                 heroes[hi].energyClock304 = 0
                 heroes[hi].energy = max(0, heroes[hi].energy - 1)
             }
-            let sorted = mons.sorted {
-                hypot($0.x - heroes[hi].x, $0.y - heroes[hi].y)
+            // 優先:怪獸群>自己區野怪;普通怪最多3人鎖定,
+            // 距離+每多1人罰40/410分散,跟Android huntNext
+            let invaders308 = mons.filter { $0.invader308 }
+            let pool308 = !invaders308.isEmpty ? invaders308
+                : mons.filter {
+                    $0.zone308 == heroes[hi].zone308
+                        && !heroes[hi].blacklist308.contains($0.id)
+                }
+            let fallback308 = !invaders308.isEmpty ? invaders308
+                : mons.filter { $0.zone308 == heroes[hi].zone308 }
+            func pick308(_ pool: [Mon286],
+                         _ cap3: Bool) -> Mon286? {
+                pool.filter {
+                    !cap3 || $0.invader308
+                        || (claimed308[$0.id] ?? 0) < 3
+                }.min {
+                    hypot($0.x - heroes[hi].x, $0.y - heroes[hi].y)
+                        + Double(claimed308[$0.id] ?? 0) * (40.0 / 410)
                     < hypot($1.x - heroes[hi].x, $1.y - heroes[hi].y)
+                        + Double(claimed308[$1.id] ?? 0) * (40.0 / 410)
+                }
             }
-            guard let target = sorted.first(where: { !claimed289.contains($0.id) })
-                    ?? sorted.first else {
+            guard let target = pick308(pool308, true)
+                    ?? pick308(fallback308, false)
+                    ?? mons.min(by: {
+                        hypot($0.x - heroes[hi].x,
+                              $0.y - heroes[hi].y)
+                        < hypot($1.x - heroes[hi].x,
+                                $1.y - heroes[hi].y)
+                    }) else {
                 heroes[hi].moving289 = false
                 continue
             }
-            claimed289.insert(target.id)
+            claimed308[target.id] = (claimed308[target.id] ?? 0) + 1
+            // 追5秒打唔到放棄轉怪(怪群豁免),跟Android黑名單
+            if heroes[hi].chaseId308 == target.id {
+                heroes[hi].chaseTime308 += dt
+            } else {
+                heroes[hi].chaseId308 = target.id
+                heroes[hi].chaseTime308 = 0
+            }
             let dist = hypot(target.x - heroes[hi].x,
                              target.y - heroes[hi].y)
             if dist > 0.08 {
+                if !target.invader308
+                    && heroes[hi].chaseTime308 > 5 {
+                    heroes[hi].blacklist308.insert(target.id)
+                    heroes[hi].chaseId308 = -1
+                    heroes[hi].chaseTime308 = 0
+                    heroes[hi].moving289 = false
+                    continue
+                }
                 _ = moveToward304(hi, tx: target.x, ty: target.y, dt: dt)
             } else {
+                heroes[hi].chaseTime308 = 0
+                if let mi = mons.firstIndex(where: { $0.id == target.id }) {
+                    mons[mi].aggroHero308 = hi // 打緊就鎖返佢
+                }
                 heroes[hi].moving289 = false
                 if heroes[hi].atkCd <= 0 {
                     heroes[hi].atkCd = heroes[hi].galeLeft306 > 0 ? 1.0 / (1 + Double(heroes[hi].galeAtkPct306) / 100) : 1.0
@@ -1641,35 +1875,6 @@ struct TownView: View {
                                     text: "\(dmg)", crit: crit)
                         _ = damageMon305(hi: hi, monId: target.id,
                                          dmg: dmg)
-                    }
-                    if let mi = mons.firstIndex(where: { $0.id == target.id }) {
-                        // 野怪反擊:max(1,攻+隨機0-4-防);嘲諷期間
-                        // 強制打施展騎士;降攻/聖光/不滅減傷乘算
-                        var victim = hi
-                        if mons[mi].tauntLeft306 > 0
-                            && mons[mi].tauntHero306 >= 0
-                            && mons[mi].tauntHero306 < heroes.count
-                            && heroes[mons[mi].tauntHero306].state304 == "hunt" {
-                            victim = mons[mi].tauntHero306
-                        }
-                        let monAtk = [4, 7, 10, 14][mons[mi].tier304]
-                        var taken = max(1, monAtk
-                                        + Int.random(in: 0...4)
-                                        - heroes[victim].effDef306)
-                        if mons[mi].atkDownLeft306 > 0 {
-                            taken = max(1, taken
-                                        * (100 - mons[mi].atkDownPct306) / 100)
-                        }
-                        if heroes[victim].holyLeft306 > 0 {
-                            taken = max(1, taken
-                                        * (100 - heroes[victim].holyReduce306) / 100)
-                        }
-                        if heroes[victim].undyingLeft306 > 0 {
-                            taken = max(1, taken
-                                        * (100 - heroes[victim].undyingReduce306) / 100)
-                        }
-                        heroes[victim].hp = max(1, heroes[victim].hp
-                                                - Double(taken))
                     }
                 }
             }
