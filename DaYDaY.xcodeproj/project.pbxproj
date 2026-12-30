@@ -16,6 +16,10 @@
 		7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */; };
 		A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
 		B28600012C00000000000001 /* TownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28600022C00000000000002 /* TownView.swift */; };
+		C28900012C00000000000001 /* Referral.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28900022C00000000000002 /* Referral.swift */; };
+		C28900032C00000000000003 /* isekai_a.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900042C00000000000004 /* isekai_a.mp4 */; };
+		C28900052C00000000000005 /* isekai_b.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900062C00000000000006 /* isekai_b.mp4 */; };
+		C28900072C00000000000007 /* isekai_c.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900082C00000000000008 /* isekai_c.mp4 */; };
 		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 42D35BC73752536E532BE199 /* Assets.xcassets */; };
 		B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */; };
 		84E56D8F3365B99DE053B912 /* DaYDaY.app in Embed */ = {isa = PBXBuildFile; fileRef = F5BF48AA40CAD7891EB709FC /* DaYDaY.app */; };
@@ -30,6 +34,10 @@
 		D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		A14600022C00000000000002 /* WorldHolidays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldHolidays.swift; sourceTree = "<group>"; };
 		B28600022C00000000000002 /* TownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TownView.swift; sourceTree = "<group>"; };
+		C28900022C00000000000002 /* Referral.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Referral.swift; sourceTree = "<group>"; };
+		C28900042C00000000000004 /* isekai_a.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_a.mp4; sourceTree = "<group>"; };
+		C28900062C00000000000006 /* isekai_b.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_b.mp4; sourceTree = "<group>"; };
+		C28900082C00000000000008 /* isekai_c.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_c.mp4; sourceTree = "<group>"; };
 		42D35BC73752536E532BE199 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7ECA4F52C504D53520A02786 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -48,6 +56,10 @@
 				D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */,
 				A14600022C00000000000002 /* WorldHolidays.swift */,
 				B28600022C00000000000002 /* TownView.swift */,
+				C28900022C00000000000002 /* Referral.swift */,
+				C28900042C00000000000004 /* isekai_a.mp4 */,
+				C28900062C00000000000006 /* isekai_b.mp4 */,
+				C28900082C00000000000008 /* isekai_c.mp4 */,
 				42D35BC73752536E532BE199 /* Assets.xcassets */,
 				7ECA4F52C504D53520A02786 /* Info.plist */,
 				40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */,
@@ -118,6 +130,7 @@
 				7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */,
 				A14600012C00000000000001 /* WorldHolidays.swift in Sources */,
 				B28600012C00000000000001 /* TownView.swift in Sources */,
+				C28900012C00000000000001 /* Referral.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -132,8 +145,15 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+		C28900012C00000000000001 /* Referral.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28900022C00000000000002 /* Referral.swift */; };
+		C28900032C00000000000003 /* isekai_a.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900042C00000000000004 /* isekai_a.mp4 */; };
+		C28900052C00000000000005 /* isekai_b.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900062C00000000000006 /* isekai_b.mp4 */; };
+		C28900072C00000000000007 /* isekai_c.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900082C00000000000008 /* isekai_c.mp4 */; };
 		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */,
 				B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */,
+				C28900032C00000000000003 /* isekai_a.mp4 in Resources */,
+				C28900052C00000000000005 /* isekai_b.mp4 in Resources */,
+				C28900072C00000000000007 /* isekai_c.mp4 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -172,14 +192,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 137;
+				CURRENT_PROJECT_VERSION = 138;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.288;
+				MARKETING_VERSION = 1.289;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -195,14 +215,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 137;
+				CURRENT_PROJECT_VERSION = 138;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.288;
+				MARKETING_VERSION = 1.289;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
