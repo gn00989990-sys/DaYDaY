@@ -18,6 +18,41 @@ struct WeatherResponse: Decodable {
     let daily: Daily
 }
 
+/// v1-290 月曆頂部天氣溫度:用上次天氣頁定位(冇就香港),
+/// 唔喺月曆頁彈定位權限。溫度快取30分鐘,唔次次開App都打網絡。
+enum CurrentWeather290 {
+    static func cachedTempText() -> String? {
+        let d = UserDefaults.standard
+        let at = d.double(forKey: "dayday.weather.tempAt290")
+        guard at > 0, Date().timeIntervalSince1970 - at < 1800,
+              let t = d.object(forKey: "dayday.weather.temp290") as? Double
+        else { return nil }
+        return String(format: "%.0f°", t)
+    }
+    static func fetchTempText() async -> String? {
+        if let cached = cachedTempText() { return cached }
+        let d = UserDefaults.standard
+        var lat = 22.3118, lon = 114.1700
+        if let la = d.object(forKey: "dayday.weather.lat290") as? Double,
+           let lo = d.object(forKey: "dayday.weather.lon290") as? Double {
+            lat = la; lon = lo
+        }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)"
+            + "&current=temperature_2m&timezone=Asia%2FHong_Kong"
+        struct Resp: Decodable {
+            struct Cur: Decodable { let temperature_2m: Double }
+            let current: Cur
+        }
+        guard let url = URL(string: urlStr),
+              let (raw, _) = try? await URLSession.shared.data(from: url),
+              let decoded = try? JSONDecoder().decode(Resp.self, from: raw)
+        else { return nil }
+        d.set(decoded.current.temperature_2m, forKey: "dayday.weather.temp290")
+        d.set(Date().timeIntervalSince1970, forKey: "dayday.weather.tempAt290")
+        return String(format: "%.0f°", decoded.current.temperature_2m)
+    }
+}
+
 func weatherDesc(_ code: Int) -> (String, String) {
     switch code {
     case 0: return ("☀️", "天晴")
@@ -264,5 +299,11 @@ struct WeatherView: View {
               let decoded = try? JSONDecoder().decode(WeatherResponse.self, from: raw)
         else { return }
         weather = decoded
+        // v1-290 快取溫度+座標俾月曆頂部顯示現有溫度
+        let d290 = UserDefaults.standard
+        d290.set(decoded.current.temperature_2m, forKey: "dayday.weather.temp290")
+        d290.set(Date().timeIntervalSince1970, forKey: "dayday.weather.tempAt290")
+        d290.set(lat, forKey: "dayday.weather.lat290")
+        d290.set(lon, forKey: "dayday.weather.lon290")
     }
 }

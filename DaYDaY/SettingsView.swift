@@ -275,7 +275,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.289（對齊 Android v1-289）").foregroundColor(.secondary)
+            Text("現在使用版本 1.290").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -348,7 +348,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.289").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.290").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -829,7 +829,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.289",
+            "app_version": "iOS 1.290",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)

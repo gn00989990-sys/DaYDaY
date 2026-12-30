@@ -105,6 +105,7 @@ final class CloudSync {
     private func noteError286(_ provider: CloudProvider, _ msg: String) {
         UserDefaults.standard.set(String(msg.prefix(160)),
             forKey: "dayday.cloud.lastError286.\(provider.rawValue)")
+        UserDefaults.standard.synchronize() // v1-290 即刻落碟,閃退都查得返
     }
     // v1-287 即時狀態(設定頁雲端同步下面顯示,影相查邊步斷;
     // 只寫步驟/HTTP碼/錯誤碼,唔寫token內容)
@@ -117,6 +118,7 @@ final class CloudSync {
         t.dateFormat = "HH:mm:ss"
         UserDefaults.standard.set("\(t.string(from: Date())) \(msg)",
             forKey: "dayday.cloud.status287.\(provider.rawValue)")
+        UserDefaults.standard.synchronize() // v1-290 同上
     }
     // v1-289 上次存入診斷獨立保存(只存錯誤碼/refresh有無,唔存token):
     // 以前狀態得一格,存入失敗碼俾之後「讀取碼-25300」覆蓋晒,
@@ -132,13 +134,15 @@ final class CloudSync {
     private func noteSaveDiag289(_ provider: CloudProvider, _ msg: String) {
         UserDefaults.standard.set(String(msg.prefix(160)),
             forKey: "dayday.cloud.saveDiag289.\(provider.rawValue)")
+        UserDefaults.standard.synchronize() // v1-290 同上
     }
     /// 狀態行用:讀取碼行先(影相截圖都睇到),跟住記憶體同上次存入。
     private func diag289(_ provider: CloudProvider) -> String {
         let readCode = Keychain.loadStatus(
             account: provider.keychainAccount289).1
         let mem = memoryToken288[provider.rawValue] == nil ? "無" : "有"
-        return "讀取碼\(readCode) 記憶體=\(mem) 上次存入:\(saveDiag289(provider))"
+        let file290 = TokenFile290.load(provider.rawValue) == nil ? "無" : "有"
+        return "讀取碼\(readCode) 記憶體=\(mem) 檔案=\(file290) 上次存入:\(saveDiag289(provider))"
     }
     // v1-287 還原守衛:還原前將token留喺記憶體,還原後驗證
     // Keychain仲有冇token;冇咗就寫返入去,唔俾還原食走連接。
@@ -187,16 +191,27 @@ final class CloudSync {
         let url = try authorizeURL(provider: provider, verifier: verifier, state: state)
         let scheme = provider == .googleDrive
             ? CloudConfig.googleRedirectScheme : "dayday"
-        let callback = try await authenticate(url: url, callbackScheme: scheme)
+        let callback: URL
+        do {
+            callback = try await authenticate(url: url, callbackScheme: scheme)
+        } catch {
+            // v1-290 以前呢步失敗唔寫狀態,畫面永遠停喺「連接開始」,
+            // 分唔到取消/瀏覽器錯誤/回調冇返。依家寫明邊步斷。
+            noteStatus287(provider, "登入未完成(未換token未存):\(error.localizedDescription) \(diag289(provider))")
+            noteError286(provider, "auth session: \(error.localizedDescription)")
+            throw error
+        }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?
             .queryItems ?? []
         func value(_ name: String) -> String? {
             items.first { $0.name == name }?.value
         }
         guard value("state") == state else {
+            noteStatus287(provider, "登入回來但state唔啱,未存 \(diag289(provider))")
             throw CloudSyncError.invalidResponse("state mismatch")
         }
         guard let code = value("code") else {
+            noteStatus287(provider, "登入回來但冇code(\(value("error") ?? "no code")),未存 \(diag289(provider))")
             throw CloudSyncError.invalidResponse(value("error") ?? "no code")
         }
         noteStatus287(provider, "登入回來,換token中")
@@ -223,9 +238,9 @@ final class CloudSync {
         guard save(token, for: provider) else {
             noteError286(provider, "keychain save failed, memory only: \(saveDiag289(provider))")
             throw CloudSyncError.invalidResponse(
-                "已登入但Keychain存唔入(\(saveDiag289(provider)))。今次唔使再登入,可即刻下載;重開App要再登入。")
+                "已登入但Keychain同檔案都存唔入(\(saveDiag289(provider)))。今次唔使再登入,可即刻下載;重開App要再登入。")
         }
-        noteStatus287(provider, "連接成功,Keychain讀返驗證成功 \(saveDiag289(provider))")
+        noteStatus287(provider, "連接成功,存入讀返驗證成功 \(saveDiag289(provider))")
         noteError286(provider, "")
     }
 
@@ -233,6 +248,7 @@ final class CloudSync {
         memoryToken288[provider.rawValue] = nil
         restoreGuard287[provider.rawValue] = nil
         let delCode = Keychain.delete(account: provider.keychainAccount289)
+        TokenFile290.delete(provider.rawValue) // v1-290 雙寫檔一齊刪
         noteSaveDiag289(provider, "中斷後未存過")
         noteStatus287(provider, "已中斷連接 刪除碼\(delCode)")
     }
@@ -539,14 +555,20 @@ final class CloudSync {
                 account: provider.keychainAccount289)
             diag += " 重試刪碼\(delCode289) 存入2碼\(saveCode289)(\(saveDetail289)) 讀取2碼\(readCode289)"
         }
-        let verified289 = saveCode289 == errSecSuccess && back289 == data
+        let keychainOK290 = saveCode289 == errSecSuccess && back289 == data
             && back289.flatMap {
                 try? JSONDecoder().decode(Token.self, from: $0)
             } != nil
+        // v1-290 雙寫:Keychain之外再寫一份去App沙盒檔案
+        // (completeUntilFirstUserAuthentication保護),寫完讀返逐byte對。
+        // 兩邊有一邊驗證成功就當存到,重開App讀得返,唔再靠一條路。
+        let fileOK290 = TokenFile290.save(data, provider.rawValue)
+        diag += " 檔案=\(fileOK290 ? "存入讀返成功" : "存入失敗")"
+        let verified289 = keychainOK290 || fileOK290
         diag += verified289 ? " 驗證成功" : " 驗證失敗"
         noteSaveDiag289(provider, diag)
         if !verified289 {
-            noteStatus287(provider, "Keychain存入失敗:\(diag),暫存記憶體,重開App要再登入")
+            noteStatus287(provider, "Keychain同檔案都存入失敗:\(diag),暫存記憶體,重開App要再登入")
         }
         return verified289
     }
@@ -556,7 +578,12 @@ final class CloudSync {
             account: provider.keychainAccount289).flatMap {
             try? JSONDecoder().decode(Token.self, from: $0)
         }
-        let memoryToken = memoryToken288[provider.rawValue]
+        let fileToken290 = TokenFile290.load(provider.rawValue).flatMap {
+            try? JSONDecoder().decode(Token.self, from: $0)
+        }
+        let memoryToken = [memoryToken288[provider.rawValue], fileToken290]
+            .compactMap { $0 }
+            .max { $0.expiresAt < $1.expiresAt }
         // v1-289 兩邊都有就用較新嗰份:refresh後Keychain存唔入嗰陣,
         // 舊Keychain token唔好蓋過記憶體入面新token。
         switch (keychainToken, memoryToken) {
@@ -722,6 +749,44 @@ private final class CloudPresentationProvider: NSObject,
                 ?? scene?.windows.first
                 ?? ASPresentationAnchor()
         }
+    }
+}
+
+// MARK: - Token file fallback (v1-290 雙寫第二份)
+//
+// Keychain存唔入嗰陣嘅後備:App沙盒Application Support入面
+// 一個檔案,completeUntilFirstUserAuthentication檔案保護
+// (首次解鎖前讀唔到,同Keychain AfterFirstUnlock同級時機),
+// 唔入備份明文以外嘅地方。保安弱過Keychain(冇硬件綁定),
+// 所以只做後備,Keychain照寫照讀,邊份新用邊份。
+private enum TokenFile290 {
+    private static func url(_ provider: String) -> URL? {
+        guard let dir = FileManager.default.urls(
+            for: .applicationSupportDirectory, in: .userDomainMask).first
+        else { return nil }
+        return dir.appendingPathComponent("dayday-cloud-token-\(provider).json")
+    }
+    /// 寫入並讀返逐byte對,成功先回true。
+    static func save(_ data: Data, _ provider: String) -> Bool {
+        guard let url = url(provider) else { return false }
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
+            try data.write(to: url, options: [
+                .atomic,
+                .completeFileProtectionUntilFirstUserAuthentication,
+            ])
+            return (try? Data(contentsOf: url)) == data
+        } catch { return false }
+    }
+    static func load(_ provider: String) -> Data? {
+        guard let url = url(provider) else { return nil }
+        return try? Data(contentsOf: url)
+    }
+    static func delete(_ provider: String) {
+        guard let url = url(provider) else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 }
 

@@ -316,14 +316,14 @@ struct ReferralView: View {
                     Text("推薦進度").bold().padding(.top, 4)
                     ProgressView(value: Double(min(10, progress)), total: 10)
                     Text("已成功推薦：\(progress) / 10 位").bold()
-                    Text(status).font(.caption).foregroundColor(.secondary)
+                    Text(status).font(.caption).foregroundColor(Color.black.opacity(0.6))
                     halfButton
                     enterSection
                     recoverSection
                     HStack {
                         Spacer()
                         Button("返回設定") { dismiss() }
-                            .foregroundColor(.primary)
+                            .foregroundColor(.black)
                         Button("完成") { dismiss() }
                             .bold().foregroundColor(.white)
                             .padding(.horizontal, 28).padding(.vertical, 14)
@@ -332,6 +332,10 @@ struct ReferralView: View {
                     .padding(.top, 8)
                 }
                 .padding(18)
+                // v1-290 卡片寫死白底(0.92),字色跟卡片底色走:
+                // 黑字。以前冇定字色,繼承設定頁白字,白底白字
+                // 成版白雪雪睇唔到。按鈕藍底/紅底白字照舊。
+                .foregroundColor(.black)
                 .background(Color.white.opacity(0.92))
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .padding(12)
@@ -378,7 +382,7 @@ struct ReferralView: View {
     private func pill(_ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label).bold()
-                .foregroundColor(enabled ? .white : .secondary)
+                .foregroundColor(enabled ? .white : Color.black.opacity(0.55))
                 .frame(maxWidth: .infinity).padding(.vertical, 12)
                 .background(enabled ? Color(hex: "#1D7FD1") : Color(hex: "#E8EEF7"))
                 .clipShape(Capsule())
@@ -394,8 +398,9 @@ struct ReferralView: View {
             Text("你已入咗朋友嘅邀請碼：\(entered)\n已用日數：\(min(3, days)) / 3 日（唔同日子開 App 自動上報）")
         } else {
             Text("朋友俾咗邀請碼你？喺度入，之後唔同日子用滿 3 日，就幫朋友計成功推薦 1 位。一部機只可以入一次碼。")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.subheadline).foregroundColor(Color.black.opacity(0.6))
             TextField("例如：DAYDAY-ABC123", text: $friendInput)
+                .foregroundColor(.black)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .padding(12)
@@ -415,8 +420,9 @@ struct ReferralView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("找回我嘅邀請碼").bold().padding(.top, 4)
             Text("換咗新電話、冇備份還原？入返你舊電話嘅邀請碼，就可以找回之前嘅推薦進度，夠 10 位即刻解鎖免廣告。")
-                .font(.subheadline).foregroundColor(.secondary)
+                .font(.subheadline).foregroundColor(Color.black.opacity(0.6))
             TextField("例如：DAYDAY-ABC123", text: $recoverInput)
+                .foregroundColor(.black)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .padding(12)
@@ -438,7 +444,7 @@ struct ReferralView: View {
             .background(Color(hex: "#1D7FD1")).clipShape(Capsule())
             .disabled(busy)
             Text("⚠️ 找回會取代而家呢部機嘅邀請碼，舊進度跟返入嗰個碼計。任何人知道你個碼都可以喺佢部機找回你嘅進度，所以唔好隨便俾陌生人知你個碼。")
-                .font(.caption).foregroundColor(.secondary)
+                .font(.caption).foregroundColor(Color.black.opacity(0.6))
         }
     }
 

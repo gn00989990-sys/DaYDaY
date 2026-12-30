@@ -181,6 +181,7 @@ struct CalendarView: View {
     @State private var showVoice = false
     @State private var shareItem: ShareItem? = nil
     @State private var showWeather287 = false // v1-287 天氣搬頂部
+    @State private var weatherTemp290: String? = CurrentWeather290.cachedTempText() // v1-290 頂部現有溫度
     @State private var showTown287 = false // v1-287 年曆再縮入城鎮
     @State private var showShareChoice289 = false // v1-289 分享揀班表/截圖
     @State private var isekaiURL289: URL? = nil // v1-289 入城鎮穿越片(播緊先有值)
@@ -313,6 +314,12 @@ struct CalendarView: View {
                 }
             }
             .gesture(pinchGesture)
+            .task {
+                // v1-290 頂部天氣溫度(快取30分鐘,冇網就淨圖示)
+                if let t = await CurrentWeather290.fetchTempText() {
+                    weatherTemp290 = t
+                }
+            }
             .onAppear {
                 if !didInitMode {
                     didInitMode = true
@@ -425,50 +432,85 @@ struct CalendarView: View {
                 year = Calendar.hk.component(.year, from: month)
                 mode = .year
             case .year:
-                // v1-289 年曆再縮細:隨機穿越片全屏播完先入城鎮
-                enterTown289()
+                // v1-290 iOS唔加遊戲住(用戶決定,月曆版上架):
+                // 年曆再縮唔入城鎮。城鎮code/穿越片留低唔刪,
+                // 將來加返只要接返enterTown289()呢一行。
+                break
             }
         }
     }
 
-    private var header: some View {
-        // v1-287:左上角工具箱+天氣並排(天氣喺年月左邊),
-        // 年月畫面置中(連左右箭),右邊今月照留,三邊唔撞唔穿。
-        // 全部掣同一半透明底色膠囊。
-        ZStack {
-            HStack(spacing: 6) {
-                Button { showSettings286 = true } label: {
-                    capsule287(Text("🧰").font(.system(size: fs(15))))
-                }
-                .accessibilityLabel(store.t("settings"))
-                Button { showWeather287 = true } label: {
-                    capsule287(Text("🌤️").font(.system(size: fs(15))))
-                }
-                .accessibilityLabel(store.t("weather"))
-                Spacer(minLength: 0)
-                if mode != .today && mode != .month {
-                    Button { goCurrent() } label: {
-                        capsule287(Text("↩").font(.caption.bold()))
-                    }
-                }
-                Menu {
-                    ForEach(HomeMode.allCases, id: \.self) { m in
-                        Button(m.label) { withAnimation { mode = m } }
-                    }
-                } label: {
-                    capsule287(Text(mode.label).font(.subheadline.bold()))
+    // v1-290 頂欄分件:細UI一行,大UI(>=105%,140%實測疊住,加溫度後110%都逼)
+    // 分兩行——第一行年月+今月,第二行工具箱+天氣溫度,
+    // 唔再ZStack置中標題壓住兩邊掣。
+    private var toolboxButton290: some View {
+        Button { showSettings286 = true } label: {
+            capsule287(Text("🧰").font(.system(size: fs(15))))
+        }
+        .accessibilityLabel(store.t("settings"))
+    }
+    private var weatherButton290: some View {
+        Button { showWeather287 = true } label: {
+            capsule287(Text(weatherTemp290.map { "🌤️ \($0)" } ?? "🌤️")
+                .font(.system(size: fs(15), weight: .semibold))
+                .lineLimit(1).fixedSize())
+        }
+        .accessibilityLabel(store.t("weather"))
+    }
+    private var titleRow290: some View {
+        HStack(spacing: 4) {
+            Button { step(-1) } label: {
+                capsule287(Image(systemName: "chevron.left")
+                    .font(.system(size: fs(13), weight: .bold)))
+            }
+            Text(title).font(.system(size: fs(20), weight: .bold))
+                .foregroundColor(ink).lineLimit(1).fixedSize()
+            Button { step(1) } label: {
+                capsule287(Image(systemName: "chevron.right")
+                    .font(.system(size: fs(13), weight: .bold)))
+            }
+        }
+    }
+    private var modeMenu290: some View {
+        HStack(spacing: 6) {
+            if mode != .today && mode != .month {
+                Button { goCurrent() } label: {
+                    capsule287(Text("↩").font(.caption.bold()))
                 }
             }
-            HStack(spacing: 4) {
-                Button { step(-1) } label: {
-                    capsule287(Image(systemName: "chevron.left")
-                        .font(.system(size: fs(13), weight: .bold)))
+            Menu {
+                ForEach(HomeMode.allCases, id: \.self) { m in
+                    Button(m.label) { withAnimation { mode = m } }
                 }
-                Text(title).font(.system(size: fs(20), weight: .bold))
-                    .foregroundColor(ink).lineLimit(1).fixedSize()
-                Button { step(1) } label: {
-                    capsule287(Image(systemName: "chevron.right")
-                        .font(.system(size: fs(13), weight: .bold)))
+            } label: {
+                capsule287(Text(mode.label).font(.subheadline.bold())
+                    .lineLimit(1).fixedSize())
+            }
+        }
+    }
+    private var header: some View {
+        Group {
+            if settings.uiScale >= 1.05 {
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        titleRow290
+                        Spacer(minLength: 0)
+                        modeMenu290
+                    }
+                    HStack(spacing: 6) {
+                        toolboxButton290
+                        weatherButton290
+                        Spacer(minLength: 0)
+                    }
+                }
+            } else {
+                HStack(spacing: 6) {
+                    toolboxButton290
+                    weatherButton290
+                    Spacer(minLength: 0)
+                    titleRow290
+                    Spacer(minLength: 0)
+                    modeMenu290
                 }
             }
         }
