@@ -201,6 +201,12 @@ struct CalendarView: View {
     @State private var showTown287 = false // v1-287 年曆再縮入城鎮
     @State private var showShareChoice289 = false // v1-289 分享揀班表/截圖
     @State private var isekaiURL289: URL? = nil // v1-289 入城鎮穿越片(播緊先有值)
+    // v299 新手教學逐個首次觸發(主頁/語音/標籤/搜尋,唔一次過彈晒)
+    @State private var showHomeTut299 = false
+    @State private var showVoiceTut299 = false
+    @State private var showSearchTut299 = false
+    @State private var showTagTut299 = false
+    @State private var homeTutShownThisSession299 = false
 
     private var settings: AppSettings { store.data.settings }
     private var ink: Color { store.pageInk295(for: .home) }
@@ -351,6 +357,8 @@ struct CalendarView: View {
                     .zIndex(20)
                 }
             }
+            // v299 新手教學浮窗(畫面中間半透明卡,跟Android)
+            .overlay { tutorialOverlays299 }
             .simultaneousGesture(pinchGesture) // v298 唔好阻住單指上下捲
             .task {
                 // v1-290 頂部天氣溫度(快取30分鐘,冇網就淨圖示)
@@ -363,6 +371,11 @@ struct CalendarView: View {
                     didInitMode = true
                     mode = HomeMode(rawValue: settings.defaultHomeMode) ?? .month
                 }
+                checkTutorials299()
+            }
+            .onChange(of: showSettings286) { open in
+                // v299 set完排班閂設定返主頁,先彈標籤教學
+                if !open { checkTutorials299() }
             }
             .sheet(item: Binding(get: { selectedDay.map { DayID(date: $0) } },
                                   set: { selectedDay = $0?.date })) { item in
@@ -391,6 +404,92 @@ struct CalendarView: View {
                 Button("分享截圖") { captureScreenshot289() }
                 Button("取消", role: .cancel) {}
             }
+        }
+    }
+
+    // v299 新手教學:逐個首次觸發,邊個時機啱先彈邊個
+    @ViewBuilder private var tutorialOverlays299: some View {
+        if showHomeTut299 {
+            TutorialCard299(kind: .home, primaryTitle: "開始使用",
+                            showDontShow: true,
+                            onFinish: { dontShow in
+                showHomeTut299 = false
+                if dontShow { TutorialStore299.markSeen(.home) }
+                // 跟Android:撳「開始使用」後30秒先彈語音教學
+                TutorialStore299.scheduleVoice299()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 31) {
+                    checkTutorials299()
+                }
+                            })
+            .zIndex(30)
+        } else if showTagTut299 {
+            TutorialCard299(kind: .tag, primaryTitle: "知道，去撳標籤",
+                            allowSkip: true,
+                            onFinish: { _ in showTagTut299 = false },
+                            onSkip: {
+                                showTagTut299 = false
+                                TutorialStore299.tagPending299 = false
+                                TutorialStore299.markSeen(.tag)
+                            })
+            .zIndex(30)
+        } else if showVoiceTut299 {
+            TutorialCard299(kind: .voice, primaryTitle: "去試語音",
+                            allowSkip: true,
+                            onFinish: { _ in
+                                showVoiceTut299 = false
+                                TutorialStore299.markSeen(.voice)
+                                TutorialStore299.clearVoiceDue299()
+                                showVoice = true
+                            },
+                            onSkip: {
+                                showVoiceTut299 = false
+                                TutorialStore299.markSeen(.voice)
+                                TutorialStore299.clearVoiceDue299()
+                            })
+            .zIndex(30)
+        } else if showSearchTut299 {
+            TutorialCard299(kind: .search, primaryTitle: "開始搜尋",
+                            allowSkip: true,
+                            onFinish: { _ in
+                                showSearchTut299 = false
+                                TutorialStore299.markSeen(.search)
+                                showSearch = true
+                            },
+                            onSkip: {
+                                showSearchTut299 = false
+                                TutorialStore299.markSeen(.search)
+                                showSearch = true
+                            })
+            .zIndex(30)
+        }
+    }
+
+    private func checkTutorials299() {
+        // 有其他版面/sheet開緊唔疊住彈,等返主頁先
+        guard !showTown287, isekaiURL289 == nil, !showSettings286,
+              !showSearch, !showVoice, selectedDay == nil,
+              !showHomeTut299, !showTagTut299, !showVoiceTut299,
+              !showSearchTut299 else { return }
+        if !TutorialStore299.isSeen(.home)
+            && !homeTutShownThisSession299 {
+            homeTutShownThisSession299 = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                if !showSettings286 && !showTown287 {
+                    showHomeTut299 = true
+                } else {
+                    homeTutShownThisSession299 = false
+                }
+            }
+            return
+        }
+        if TutorialStore299.tagPending299
+            && !TutorialStore299.isSeen(.tag) && settings.shiftEnabled {
+            showTagTut299 = true
+            return
+        }
+        if !TutorialStore299.isSeen(.voice),
+           let due = TutorialStore299.voiceDue299, Date() >= due {
+            showVoiceTut299 = true
         }
     }
 
@@ -596,7 +695,15 @@ struct CalendarView: View {
                     if settings.shiftEnabled {
                         ForEach(store.allShiftNames, id: \.self) { name in
                             // v1-293 班次chip立體掣:漸變+高光,撳落凹彈
-                            Button { highlightShift = (highlightShift == name ? nil : name) } label: {
+                            Button {
+                                highlightShift = (highlightShift == name ? nil : name)
+                                // v299 標籤教學:撳一次標籤先算完成
+                                if TutorialStore299.tagPending299 {
+                                    TutorialStore299.tagPending299 = false
+                                    TutorialStore299.markSeen(.tag)
+                                    showTagTut299 = false
+                                }
+                            } label: {
                                 Text(store.shiftLabel(name))
                                     .font(.system(size: fs(12), weight: .bold))
                                     .padding(.horizontal, 10).padding(.vertical, 4)
@@ -902,7 +1009,14 @@ struct CalendarView: View {
                 }
                 .buttonStyle(Press3D293())
                 .accessibilityLabel(store.t("voice"))
-                Button { showSearch = true } label: {
+                Button {
+                    // v299 首次入搜尋先出教學,之後先開搜尋(跟Android)
+                    if TutorialStore299.isSeen(.search) {
+                        showSearch = true
+                    } else {
+                        showSearchTut299 = true
+                    }
+                } label: {
                     capsule287(Text("🔍").font(.system(size: fs(14))))
                 }
                 .buttonStyle(Press3D293())

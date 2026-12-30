@@ -31,6 +31,12 @@ struct SettingsView: View {
     @State private var cloudRefresh = 0
     @State private var confirmDisconnect291: CloudProvider? = nil // v1-291 中斷二次確認
     @State private var showTestModeInfo = false
+    // v299 新手教學:首次入設定雲端教學/首次排班教學/手冊重溫
+    @State private var showCloudTut299 = false
+    @State private var showShiftTut299 = false
+    @State private var goCloud299 = false
+    @State private var goShift299 = false
+    @State private var cloudTutShownThisSession299 = false
 
     private let presetTrios: [[String]] = [
         ["#4F46E5", "#E0E7FF", "#FFFFFF"],
@@ -45,8 +51,8 @@ struct SettingsView: View {
         NavigationStack {
             // v1-288 設定跟足Android版面:彩色圓角掣一列列,
             // 次序顏色盡跟Android截圖,背景跟主頁背景圖。
-            // iOS冇嘅功能唔扮有:小工具(Android專用)冇放,
-            // 新手教學手冊iOS未有冇放(交付報告講明)。
+            // iOS冇嘅功能唔扮有:小工具(Android專用)冇放。
+            // v299 新手教學手冊加返(🎓掣喺意見收集上面)。
             ZStack {
                 PageBackgroundView(page: .settings)
                 ScrollView {
@@ -72,11 +78,15 @@ struct SettingsView: View {
                         }
                         HStack(spacing: 12) {
                             settingsButton288("🗓️ 排班設定", colors: ["#DCFCE7", "#86EFAC"]) {
-                                List { shiftSection; shiftAlarmSection }.homeList288()
-                                    .navigationTitle("🗓️ 排班設定")
+                                shiftSettingsPage299
                             }
                             Button {
+                                let turningOn = !store.data.settings.shiftEnabled
                                 store.data.settings.shiftEnabled.toggle()
+                                // v299 第一次開啟排班直接入排班設定彈教學(跟Android)
+                                if turningOn && !TutorialStore299.isSeen(.shift) {
+                                    goShift299 = true
+                                }
                             } label: {
                                 Text(store.data.settings.shiftEnabled ? "關閉" : "開啟")
                                     .bold().foregroundColor(.red)
@@ -126,6 +136,9 @@ struct SettingsView: View {
                             List { pageSection }.homeList288()
                                 .navigationTitle("🎨 頁面設定")
                         }
+                        settingsButton288("🎓 新手教學手冊", colors: ["#FEF3C7", "#FBBF24"]) {
+                            TutorialManual299()
+                        }
                         settingsButton288("💬 意見收集", colors: ["#FBCFE8", "#F472B6"]) {
                             List { feedbackSection287 }.homeList288()
                                 .navigationTitle("💬 意見收集")
@@ -133,7 +146,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 1.298").foregroundColor(.secondary)
+                                Text("現在使用版本 1.299").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -144,11 +157,46 @@ struct SettingsView: View {
                     .padding(16)
                 }
             }
+            // v299 首次入設定彈雲端教學(同一次開App只彈一次,跟Android)
+            .overlay {
+                if showCloudTut299 {
+                    TutorialCard299(kind: .cloud, primaryTitle: "☁️ 去雲端同步",
+                                    allowSkip: true,
+                                    onFinish: { _ in
+                                        showCloudTut299 = false
+                                        TutorialStore299.markSeen(.cloud)
+                                        goCloud299 = true
+                                    },
+                                    onSkip: {
+                                        showCloudTut299 = false
+                                        TutorialStore299.markSeen(.cloud)
+                                    })
+                    .zIndex(30)
+                }
+            }
+            .navigationDestination(isPresented: $goCloud299) {
+                List { cloudSection287 }.homeList288()
+                    .navigationTitle("☁️ 雲端同步")
+            }
+            .navigationDestination(isPresented: $goShift299) {
+                shiftSettingsPage299
+            }
             .navigationTitle("🧰 \(store.t("settings"))")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 sequenceText = store.data.settings.sequence.joined(separator: ",")
                 maybeShowFakeAd()
+                if !TutorialStore299.isSeen(.cloud)
+                    && !cloudTutShownThisSession299 {
+                    cloudTutShownThisSession299 = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                        if !showFakeAd {
+                            showCloudTut299 = true
+                        } else {
+                            cloudTutShownThisSession299 = false
+                        }
+                    }
+                }
             }
             .sheet(isPresented: $showFakeAd) { fakeAdSheet }
             .alert("🚫 測試模式免費刪廣告中", isPresented: $showTestModeInfo) {
@@ -179,6 +227,36 @@ struct SettingsView: View {
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好") { message = nil }
             }
+        }
+    }
+
+    // v299 排班設定頁:首次入彈排班教學3步,完咗返主頁彈標籤教學
+    private var shiftSettingsPage299: some View {
+        ZStack {
+            List { shiftSection; shiftAlarmSection }.homeList288()
+                .navigationTitle("🗓️ 排班設定")
+            if showShiftTut299 {
+                TutorialCard299(kind: .shift, primaryTitle: "完成教學",
+                                allowSkip: true,
+                                onFinish: { _ in finishShiftTut299() },
+                                onSkip: { finishShiftTut299() })
+                .zIndex(30)
+            }
+        }
+        .onAppear {
+            if !TutorialStore299.isSeen(.shift) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    showShiftTut299 = true
+                }
+            }
+        }
+    }
+    private func finishShiftTut299() {
+        showShiftTut299 = false
+        TutorialStore299.markSeen(.shift)
+        // set好排班返主頁先彈標籤教學(跟Android pending旗標)
+        if !TutorialStore299.isSeen(.tag) {
+            TutorialStore299.tagPending299 = true
         }
     }
 
@@ -303,7 +381,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.298").foregroundColor(.secondary)
+            Text("現在使用版本 1.299").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -437,7 +515,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.298").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.299").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -933,7 +1011,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.298",
+            "app_version": "iOS 1.299",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)

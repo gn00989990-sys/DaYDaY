@@ -69,6 +69,10 @@ struct ContentView: View {
         .foregroundColor(store.data.settings.fluorescentEnabled
             ? Color(hex: store.data.settings.fluorescentHex) : nil)
         .onAppear {
+            // v299 新手教學：舊用戶（已揀語言）當全部睇咗唔彈返晒，
+            // 新安裝（未揀語言）唔標記，之後逐個首次觸發
+            TutorialStore299.checkExistingUser299(
+                languageChosen: store.data.settings.languageChosen)
             store.scheduleShiftAlarms()   // v294 開App重排班次鬧鐘（未設定就唔彈權限）
             if store.data.settings.appLockEnabled && !locked {
                 locked = true
