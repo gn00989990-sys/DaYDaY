@@ -4,10 +4,9 @@ import UniformTypeIdentifiers
 import CryptoKit
 import PhotosUI
 
-/// DaYDaY iOS settings, synced to Android v1-126 (secondary UI).
-/// Honest limits: StoreKit purchases and the referral backend are NOT
-/// wired on iOS yet. Cloud sync UI calls CloudSync (untested on device).
-/// Test-mode ads are a fake box only.
+/// DaYDaY iOS settings. v1-289: 推薦接 Android 同一 Firebase 後台
+/// （Referral.swift）、逐頁背景跟 Android。StoreKit 購買未接駁。
+/// Cloud sync UI calls CloudSync (untested on device).
 struct SettingsView: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) private var dismiss288
@@ -29,7 +28,7 @@ struct SettingsView: View {
     @AppStorage("dayday.fakeAdLastShown") private var fakeAdLastShown = 0.0
     @State private var cloudBusy = false
     @State private var cloudRefresh = 0
-    @State private var bgPickerItem: PhotosPickerItem? = nil
+    @State private var showTestModeInfo = false
 
     private let presetTrios: [[String]] = [
         ["#4F46E5", "#E0E7FF", "#FFFFFF"],
@@ -47,7 +46,7 @@ struct SettingsView: View {
             // iOS冇嘅功能唔扮有:小工具(Android專用)冇放,
             // 新手教學手冊iOS未有冇放(交付報告講明)。
             ZStack {
-                HomeBackground288()
+                PageBackgroundView(page: .settings)
                 ScrollView {
                     VStack(spacing: 12) {
                         header288
@@ -65,11 +64,9 @@ struct SettingsView: View {
                             List { themeSection }.homeList288()
                                 .navigationTitle("🎨 主題")
                         }
-                        settingsButton288(store.data.settings.backgroundImageName.isEmpty
-                            ? "🖼️ 背景 · 上載圖片" : "🖼️ 背景 · 已上載圖片",
+                        settingsButton288("🖼️ 背景 · \(bgStatusLabel288(.home))",
                             colors: ["#FEF9C3", "#FDE047"]) {
-                            List { backgroundSection }.homeList288()
-                                .navigationTitle("🖼️ 背景")
+                            BackgroundHubView()
                         }
                         HStack(spacing: 12) {
                             settingsButton288("🗓️ 排班設定", colors: ["#DCFCE7", "#86EFAC"]) {
@@ -112,7 +109,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 V1-288").foregroundColor(.secondary)
+                                Text("現在使用版本 V1-289").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -130,6 +127,11 @@ struct SettingsView: View {
                 maybeShowFakeAd()
             }
             .sheet(isPresented: $showFakeAd) { fakeAdSheet }
+            .alert("🚫 測試模式免費刪廣告中", isPresented: $showTestModeInfo) {
+                Button("知道") {}
+            } message: {
+                Text("你而家用緊［測試模式免費］刪除廣告，唔係付費購買。正式上架後廣告會回復，到時可以付費永久移除，或者推薦集齊 10 位免費。")
+            }
             .sheet(isPresented: $showDevPIN) {
                 DevPINView { showDevPanel = true }
                     .environmentObject(store)
@@ -182,8 +184,7 @@ struct SettingsView: View {
                     if devTapCount >= 5 { devTapCount = 0; showDevPIN = true }
                 }
             NavigationLink {
-                List { toolboxHeader; supportSection }.homeList288()
-                    .navigationTitle("🧰 工具箱")
+                ReferralView()
             } label: {
                 Text("🎁\n推薦").font(.caption).bold().multilineTextAlignment(.center)
                     .foregroundColor(.orange)
@@ -202,12 +203,16 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain)
             Spacer()
-            if store.data.settings.testModeFree && !store.data.settings.adsRemoved {
-                Text("🚫 測試模式免費刪廣告中").font(.caption).bold()
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .background(Color.blue)
-                    .clipShape(Capsule())
+            if store.data.settings.testModeFree && !store.adsRemovedEffective {
+                Button { showTestModeInfo = true } label: {
+                    Text("測試模式\n免費刪廣告中").font(.caption).bold()
+                        .multilineTextAlignment(.center)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color.blue)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -270,7 +275,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.288（對齊 Android v1-288）").foregroundColor(.secondary)
+            Text("現在使用版本 1.289（對齊 Android v1-289）").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -343,7 +348,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.288").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.289").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -551,45 +556,18 @@ struct SettingsView: View {
                 .font(.caption).foregroundColor(.secondary)
         }
     }
-    private var backgroundSection: some View {
-        Section("🖼️ 背景設定") {
-            PhotosPicker(selection: $bgPickerItem, matching: .images) {
-                Text(store.data.settings.backgroundImageName.isEmpty ? "揀背景相" : "換背景相")
-            }
-            .onChange(of: bgPickerItem) { item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self) {
-                        // v1-276 轉JPEG縮細(HEIC原檔寫做.jpg有機會讀唔到),
-                        // 檔名加時間戳,換相即刻刷新唔俾舊圖cache住
-                        let jpeg = downscaledJPEG(data, maxSide: 1600)
-                        let name = "dayday-background-\(Int(Date().timeIntervalSince1970)).jpg"
-                        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                            .appendingPathComponent(name)
-                        try? jpeg.write(to: url, options: .atomic)
-                        store.data.settings.backgroundImageName = name
-                        if store.data.settings.backgroundImageAlpha < 0.5 {
-                            store.data.settings.backgroundImageAlpha = 0.65
-                        }
-                        message = "背景相已套用"
-                    }
-                }
-            }
-            if !store.data.settings.backgroundImageName.isEmpty {
-                VStack(alignment: .leading) {
-                    HStack {
-                        Text("背景相不透明度"); Spacer()
-                        Text("\(Int((store.data.settings.backgroundImageAlpha * 100).rounded()))%")
-                            .foregroundColor(.secondary)
-                    }
-                    Slider(value: $store.data.settings.backgroundImageAlpha, in: 0.05...1, step: 0.05)
-                }
-                Button("移除背景相", role: .destructive) {
-                    store.data.settings.backgroundImageName = ""
-                }
-            }
-            Text("背景相鋪滿主頁後面，拉軸調深淺即時見到。")
-                .font(.caption).foregroundColor(.secondary)
+    /// 背景狀態字（跟 Android：預設/上載圖片/純色/跟系統配色/跟隨主頁背景）
+    func bgStatusLabel288(_ page: BgPage) -> String {
+        if page != .home
+            && (store.data.settings.bgShareAll
+                || store.ownBackgroundConfig(for: page).followHome) {
+            return "跟隨主頁背景"
+        }
+        switch store.ownBackgroundConfig(for: page).mode {
+        case 1: return "上載圖片"
+        case 2: return "純色"
+        case 3: return "跟系統配色"
+        default: return "預設"
         }
     }
 
@@ -752,29 +730,13 @@ struct SettingsView: View {
             }
             Text("付款經應用商店安全付款。iOS 版購買功能未接駁，暫時未開放，唔會扣錢。")
                 .font(.caption).foregroundColor(.secondary)
-            Divider()
-            Text("🎁 邀請朋友").bold()
-            if store.data.settings.referralCode.isEmpty {
-                Button("生成我嘅邀請碼") {
-                    store.data.settings.referralCode = Self.makeReferralCode()
-                }
-            } else {
-                HStack {
-                    Text(store.data.settings.referralCode)
-                        .font(.system(.headline, design: .monospaced))
-                    Spacer()
-                    Button("複製") {
-                        UIPasteboard.general.string = store.data.settings.referralCode
-                        message = "已複製邀請碼"
-                    }
-                }
+            if store.referralAdsRemoved {
+                Text("🎉 已集齊 10 位：免費免廣告").foregroundColor(.secondary)
+            } else if store.referralHalfPriceEligible {
+                Text("🎉 已集齊 5 位：刪廣告半價 HK$39 資格已解鎖！集齊 10 位免費。")
+                    .font(.caption).foregroundColor(.secondary)
             }
-            Text("已達標朋友：\(store.data.settings.referralQualified) 位")
-                .font(.subheadline)
-            Text("5 位達標：刪除廣告半價 HK$39；10 位達標：免費刪除廣告。")
-                .font(.caption).foregroundColor(.secondary)
-            Text("iOS 版邀請後端未接駁，達標人數暫時唔會更新；邀請碼可以先生成保存。")
-                .font(.caption).foregroundColor(.secondary)
+            NavigationLink("🎁 推薦") { ReferralView() }
         }
     }
 
@@ -786,11 +748,6 @@ struct SettingsView: View {
     private func purchaseUnavailable() {
         message = "經應用商店安全付款。iOS 版購買功能未接駁，暫時未開放，唔會扣錢。"
     }
-    private static func makeReferralCode() -> String {
-        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
-        return String((0..<8).map { _ in chars.randomElement() ?? "A" })
-    }
-
     // MARK: - Fake test-mode ad box (settings entry only)
     private func maybeShowFakeAd() {
         guard store.data.settings.testModeFree,
@@ -872,7 +829,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.288",
+            "app_version": "iOS 1.289",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -979,7 +936,7 @@ struct DeveloperPanelView: View {
                         Text("\(store.data.settings.referralQualified)")
                             .foregroundColor(.secondary)
                     }
-                    Text("iOS 版邀請後端／購買未接駁，上面數字只係顯示，唔會自己更新。")
+                    Text("推薦進度由後台查（夠 10 位推導免廣告）；購買未接駁。")
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
@@ -1158,5 +1115,405 @@ struct HolidaySettingsView: View {
             }
         }
         .navigationTitle("🎉 假期節日")
+    }
+}
+
+// MARK: - v1-289 背景（跟 Android：每一頁自己背景，唔設定跟主頁）
+struct BackgroundHubView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        ZStack {
+            PageBackgroundView(page: .settings)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("🖼️ 背景").font(.title2).bold()
+                    Text("每一頁可以有自己嘅背景；唔設定就跟隨主頁背景。")
+                        .foregroundColor(.secondary)
+                    ForEach(BgPage.allCases, id: \.rawValue) { page in
+                        NavigationLink {
+                            PageBackgroundSettingsView(page: page)
+                        } label: {
+                            Text("\(page.label) · \(statusLabel(page))").bold()
+                                .foregroundColor(Color(hex: "#1F2937"))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 18).padding(.vertical, 16)
+                                .background(Color.white.opacity(0.92))
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    HStack {
+                        Spacer()
+                        Button("返回設定") { dismiss() }
+                        Button("完成") { dismiss() }
+                            .bold().foregroundColor(.white)
+                            .padding(.horizontal, 28).padding(.vertical, 14)
+                            .background(Color.red).clipShape(Capsule())
+                    }
+                }
+                .padding(18)
+                .background(Color.white.opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .padding(12)
+            }
+        }
+        .navigationTitle("🖼️ 背景")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    private func statusLabel(_ page: BgPage) -> String {
+        if page != .home
+            && (store.data.settings.bgShareAll
+                || store.ownBackgroundConfig(for: page).followHome) {
+            return "跟隨主頁背景"
+        }
+        switch store.ownBackgroundConfig(for: page).mode {
+        case 1: return "上載圖片"
+        case 2: return "純色"
+        case 3: return "跟系統配色"
+        default: return "預設"
+        }
+    }
+}
+
+struct PageBackgroundSettingsView: View {
+    @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss
+    var page: BgPage
+    @State private var pickerItem: PhotosPickerItem? = nil
+    @State private var showPicker = false
+    @State private var showUnlockInfo = false
+    @State private var showLockedInfo = false
+    @State private var notice: String? = nil
+    @State private var deleteCandidate: String? = nil
+
+    private let solids: [(String, String)] = [
+        ("淺藍灰", "#F3F5FB"), ("純白", "#FFFFFF"), ("粉紅", "#FDECEF"),
+        ("淺綠", "#E6F4EA"), ("淺黃", "#FFF6DB"), ("淺紫", "#EFE7FB"),
+        ("淺橙", "#FFF0E0"), ("深藍灰", "#232B3D"), ("深綠", "#17352B"),
+        ("深紫", "#2B2140"),
+    ]
+    private var cfg: PageBackground { store.ownBackgroundConfig(for: page) }
+    private var shareAll: Bool { store.data.settings.bgShareAll }
+
+    var body: some View {
+        ZStack {
+            PageBackgroundView(page: page)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(page.label).font(.title2).bold()
+                    Text(page == .home
+                         ? "主頁背景即刻生效，月曆格保持實色，文字照樣睇得清。"
+                         : "呢頁背景即刻生效，文字照樣睇得清。")
+                        .foregroundColor(.secondary)
+                    topToggle
+                    if page == .home {
+                        Toggle("每次開啟隨機主題背景",
+                               isOn: $store.data.settings.bgRandomTheme)
+                            .font(.headline)
+                    }
+                    entryButton("🌗 跟系統配色", selected: cfg.mode == 3) {
+                        store.updateBackground(for: page) { $0.mode = 3 }
+                        notice = "背景：跟系統配色"
+                    }
+                    entryButton("↩️ 預設背景", selected: cfg.mode == 0) {
+                        store.updateBackground(for: page) { $0.mode = 0 }
+                        notice = "背景：預設"
+                    }
+                    Text("🎨 預設純色背景").bold().padding(.top, 4)
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5),
+                              spacing: 6) {
+                        ForEach(solids, id: \.1) { solid in
+                            let sel = cfg.mode == 2
+                                && cfg.colorHex.uppercased() == solid.1
+                            Button {
+                                store.updateBackground(for: page) {
+                                    $0.mode = 2; $0.colorHex = solid.1
+                                }
+                                notice = "背景：純色 \(solid.0)"
+                            } label: {
+                                Text(sel ? "✓" : "")
+                                    .foregroundColor(Color(hex: solid.1).luminance > 0.6 ? .black : .white)
+                                    .frame(maxWidth: .infinity, minHeight: 52)
+                                    .background(Color(hex: solid.1))
+                                    .overlay(RoundedRectangle(cornerRadius: 16)
+                                        .stroke(sel ? Color.blue : Color.gray.opacity(0.4),
+                                                lineWidth: sel ? 3 : 1))
+                                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    customColorRow
+                    uploadSection
+                    if let notice {
+                        Text(notice).font(.caption).foregroundColor(.secondary)
+                    }
+                    HStack {
+                        Spacer()
+                        Button("返回背景") { dismiss() }
+                        Button("完成") { dismiss() }
+                            .bold().foregroundColor(.white)
+                            .padding(.horizontal, 28).padding(.vertical, 14)
+                            .background(Color.red).clipShape(Capsule())
+                    }
+                }
+                .padding(18)
+                .background(Color.white.opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 24))
+                .padding(12)
+            }
+        }
+        .navigationTitle(page.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .photosPicker(isPresented: $showPicker, selection: $pickerItem, matching: .images)
+        .onChange(of: pickerItem) { item in
+            guard let item else { return }
+            Task { await handlePicked(item) }
+        }
+        .alert("🔒 上載背景圖片", isPresented: $showUnlockInfo) {
+            Button("取消", role: .cancel) {}
+            Button("確定") { showPicker = true }
+        } message: {
+            Text("現階段［測試模式免費］。按確定解鎖10秒後回復上鎖狀態。")
+        }
+        .alert("🔒 上載背景圖片", isPresented: $showLockedInfo) {
+            Button("知道") {}
+        } message: {
+            Text("暫時未開放")
+        }
+        .alert("刪走呢張上載相？", isPresented: Binding(
+            get: { deleteCandidate != nil },
+            set: { if !$0 { deleteCandidate = nil } })) {
+            Button("取消", role: .cancel) { deleteCandidate = nil }
+            Button("刪走", role: .destructive) {
+                if let name = deleteCandidate { deleteUpload(name) }
+                deleteCandidate = nil
+            }
+        } message: {
+            Text("刪咗就冇得還原，確定刪走？")
+        }
+    }
+
+    @ViewBuilder private var topToggle: some View {
+        if page == .home {
+            Toggle("共用全部背景", isOn: $store.data.settings.bgShareAll)
+                .font(.headline)
+            Text("剔咗之後設定頁、記數、日記、備忘背景全部跟主頁背景。")
+                .font(.subheadline).foregroundColor(.secondary)
+        } else {
+            Toggle("跟隨主頁背景", isOn: Binding(
+                get: { shareAll || cfg.followHome },
+                set: { store.setBgFollowHome(page, $0) }))
+                .font(.headline)
+                .disabled(shareAll)
+            if shareAll {
+                Text("「共用全部背景」開緊，呢頁跟主頁背景；去主頁背景閂咗共用先可以分開設定。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            } else if cfg.followHome {
+                Text("跟隨緊主頁背景；取消剔選先會用下面自己嘅設定。")
+                    .font(.subheadline).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private func entryButton(_ label: String, selected: Bool,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(label).bold().foregroundColor(Color(hex: "#1F2937"))
+                Spacer()
+                if selected { Text("（使用中）").foregroundColor(.secondary) }
+            }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .background(Color.white.opacity(0.95))
+            .overlay(Capsule().stroke(Color.gray.opacity(0.3)))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var customColorRow: some View {
+        let isPreset = solids.contains { $0.1 == cfg.colorHex.uppercased() }
+        let customSel = cfg.mode == 2 && !isPreset
+        return HStack {
+            Circle().fill(Color(hex: cfg.colorHex))
+                .frame(width: 26, height: 26)
+                .overlay(Circle().stroke(Color.gray.opacity(0.4)))
+            Text(customSel ? "自訂顏色 \(cfg.colorHex)  ✓ 使用中" : "自訂顏色")
+                .bold(customSel)
+            Spacer()
+            ColorPicker("🎨 色盤自訂", selection: Binding(
+                get: { Color(hex: cfg.colorHex) },
+                set: { v in
+                    store.updateBackground(for: page) {
+                        $0.mode = 2; $0.colorHex = v.hexString
+                    }
+                    notice = "背景：自訂顏色 \(v.hexString)"
+                }))
+                .fixedSize()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Color.white.opacity(0.95))
+        .overlay(RoundedRectangle(cornerRadius: 18)
+            .stroke(customSel ? Color.blue : Color.gray.opacity(0.3),
+                    lineWidth: customSel ? 2 : 1))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+    }
+
+    @ViewBuilder private var uploadSection: some View {
+        Text("📷 上載自己圖片").bold().padding(.top, 4)
+        Toggle("每次開App隨機用上載背景", isOn: Binding(
+            get: { cfg.randomUpload },
+            set: { v in store.updateBackground(for: page, keepFollow: true) { $0.randomUpload = v } }))
+            .font(.headline)
+        Text(page == .home
+             ? "開咗之後，每次開App會喺下面上載相入面隨機揀一張做背景；同「每次開啟隨機主題背景」一齊開嗰陣，依個優先。"
+             : "開咗之後，每次開App會喺下面上載相入面隨機揀一張做呢頁背景。")
+            .font(.subheadline).foregroundColor(.secondary)
+        if cfg.pool.isEmpty {
+            Text("未有上載相，撳下面上載第一張。").foregroundColor(.secondary)
+        } else {
+            Text("上載相 \(cfg.pool.count) / 12（撳縮圖即刻用，✕ 刪相）")
+                .font(.subheadline).foregroundColor(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3),
+                      spacing: 6) {
+                ForEach(cfg.pool, id: \.self) { name in
+                    thumbCell(name)
+                }
+            }
+            VStack(alignment: .leading) {
+                HStack {
+                    Text("背景相不透明度"); Spacer()
+                    Text("\(Int((store.data.settings.backgroundImageAlpha * 100).rounded()))%")
+                        .foregroundColor(.secondary)
+                }
+                Slider(value: $store.data.settings.backgroundImageAlpha,
+                       in: 0.05...1, step: 0.05)
+            }
+        }
+        Button {
+            if cfg.pool.count >= 12 {
+                notice = "上載相已滿（12），刪走一張先再上載"
+            } else if store.data.settings.testModeFree {
+                // 上鎖功能而家測試模式免費：先彈提示，之後照開相簿
+                showUnlockInfo = true
+            } else {
+                showLockedInfo = true
+            }
+        } label: {
+            Text(store.data.settings.testModeFree
+                 ? "🔒 上載背景圖片" : "🔒 上載背景圖片").bold()
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .background(Color(hex: "#E8EEF7")).clipShape(Capsule())
+        }
+        if !cfg.pool.isEmpty && cfg.mode == 1 {
+            Button("移除背景圖片") {
+                store.updateBackground(for: page) { $0.mode = 0 }
+                notice = "背景圖片已移除"
+            }
+            .bold().foregroundColor(.red)
+            .frame(maxWidth: .infinity).padding(.vertical, 12)
+            .background(Color(hex: "#FDECEF")).clipShape(Capsule())
+        }
+    }
+
+    private func thumbCell(_ name: String) -> some View {
+        let sel = cfg.mode == 1 && cfg.imageName == name
+        let url = FileManager.default.urls(for: .documentDirectory,
+                                           in: .userDomainMask)[0]
+            .appendingPathComponent(name)
+        return ZStack(alignment: .topTrailing) {
+            Button {
+                store.updateBackground(for: page) {
+                    $0.mode = 1; $0.imageName = name
+                }
+                notice = "背景已更新"
+            } label: {
+                Group {
+                    if let img = UIImage(contentsOfFile: url.path) {
+                        Image(uiImage: img).resizable().scaledToFill()
+                    } else {
+                        Color.gray.opacity(0.3)
+                    }
+                }
+                .frame(height: 92)
+                .clipped()
+                .overlay(RoundedRectangle(cornerRadius: 16)
+                    .stroke(sel ? Color.blue : Color.gray.opacity(0.4),
+                            lineWidth: sel ? 3 : 1))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+            if sel {
+                Text("✓").bold().foregroundColor(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Color.blue).clipShape(Circle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity,
+                           alignment: .bottomLeading)
+                    .padding(6)
+            }
+            Button { deleteCandidate = name } label: {
+                Text("✕").bold().foregroundColor(.white)
+                    .frame(width: 30, height: 30)
+                    .background(Color.black.opacity(0.6)).clipShape(Circle())
+            }
+            .padding(4)
+        }
+    }
+
+    private func handlePicked(_ item: PhotosPickerItem) async {
+        pickerItem = nil
+        guard let data = try? await item.loadTransferable(type: Data.self) else {
+            notice = "開唔到相簿揀圖"
+            return
+        }
+        // 壓縮儲存唔爆 size：縮到最長邊 1600 JPEG
+        let jpeg = downscaledJPEG(data, maxSide: 1600)
+        let name = "bg-\(page.rawValue)-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
+        let url = FileManager.default.urls(for: .documentDirectory,
+                                           in: .userDomainMask)[0]
+            .appendingPathComponent(name)
+        do {
+            try jpeg.write(to: url, options: .atomic)
+        } catch {
+            notice = "上載相儲存失敗"
+            return
+        }
+        store.updateBackground(for: page) {
+            if !$0.pool.contains(name) { $0.pool.append(name) }
+            $0.mode = 1
+            $0.imageName = name
+        }
+        if store.data.settings.backgroundImageAlpha < 0.5 {
+            store.data.settings.backgroundImageAlpha = 0.65
+        }
+        notice = "背景已更新"
+    }
+
+    private func deleteUpload(_ name: String) {
+        store.updateBackground(for: page) {
+            $0.pool.removeAll { $0 == name }
+            if $0.imageName == name {
+                if let first = $0.pool.first {
+                    $0.imageName = first
+                } else {
+                    $0.imageName = ""
+                    if $0.mode == 1 { $0.mode = 0 }
+                }
+            }
+        }
+        // 其他頁相池仲用緊就唔刪檔
+        let stillUsed = BgPage.allCases.contains {
+            store.ownBackgroundConfig(for: $0).pool.contains(name)
+        }
+        if !stillUsed {
+            let url = FileManager.default.urls(for: .documentDirectory,
+                                               in: .userDomainMask)[0]
+                .appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: url)
+        }
+        notice = "上載相已刪走"
     }
 }

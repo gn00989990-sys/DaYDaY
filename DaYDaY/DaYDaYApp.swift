@@ -17,7 +17,10 @@ struct DaYDaYApp: App {
 struct ContentView: View {
     @EnvironmentObject var store: Store
     @Environment(\.scenePhase) private var scenePhase
-    @State private var selectedTab = 0
+    // v1-289 底欄成條刪走(記數/月曆/備忘錄三格都冇):月曆同備忘錄
+    // 跟Android喺年月下面切換條度換(CalendarView HomeSwitchBar289),
+    // 記數入口保留月曆頂部標籤條嗰粒。呢度淨係記住而家睇緊邊版。
+    @State private var showMemo289 = false
     // First launch: language, then UI size / transparency setup, then tabs.
     // Existing users (language already chosen before this version) never
     // set needsUiSetup, so they are not sent through setup again.
@@ -54,7 +57,7 @@ struct ContentView: View {
                 } else if needsUiSetup && !uiSetupDone {
                     UiSetupView()
                 } else {
-                    mainTabs
+                    mainPages289
                 }
             }
             .frame(maxWidth: 560)
@@ -88,22 +91,16 @@ struct ContentView: View {
         }
     }
 
-    private var mainTabs: some View {
-        TabView(selection: $selectedTab) {
-            CalendarView()
-                .tabItem { Label(store.t("calendar"), systemImage: "calendar") }
-                .tag(0)
-            MemoView()
-                .tabItem { Label(store.t("memo"), systemImage: "list.bullet") }
-                .tag(1)
-            // v1-287 記數補返清楚圖標(banknote,同其他格一樣有圖有字)
-            MoneyView(onSaveHome: { selectedTab = 0 })
-                .tabItem { Label(store.t("money"), systemImage: "banknote") }
-                .tag(2)
-            // v1-287 底欄城鎮格刪走:城鎮跟Android入口,月曆縮變年曆,
-            // 年曆再縮動畫入城鎮(CalendarView pinch)。
-            // v1-287 底欄天氣格刪走:天氣搬去月曆頂部年月左邊,
-            // 唔兩處重覆。設定照舊左上角🧰工具箱入。
+    // v1-289 冇底欄:月曆/備忘錄兩版疊住,用hidden切換,
+    // 兩邊狀態(睇緊邊個月/篩選)切換完都唔會重置,
+    // 底唔留黑位,城鎮overlay亦唔會俾底欄阻住。
+    // 記數由月曆頂部標籤條入(NavigationLink),唔再係獨立一版。
+    private var mainPages289: some View {
+        ZStack {
+            CalendarView(showMemo289: $showMemo289)
+                .hidden289(showMemo289)
+            MemoView(showMemo289: $showMemo289)
+                .hidden289(!showMemo289)
         }
     }
 
@@ -147,6 +144,13 @@ struct ContentView: View {
             authenticating = false
             locked = false
         }
+    }
+}
+
+extension View {
+    /// v1-289 條件隱藏:留喺版面入面保住狀態,但唔畫唔俾㩒。
+    @ViewBuilder func hidden289(_ isHidden: Bool) -> some View {
+        if isHidden { self.hidden() } else { self }
     }
 }
 

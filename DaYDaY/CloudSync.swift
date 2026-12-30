@@ -52,6 +52,10 @@ enum CloudProvider: String, CaseIterable {
     case googleDrive
     case dropbox
     var displayName: String { self == .googleDrive ? "Google Drive" : "Dropbox" }
+    /// v1-289 Google/Dropbox Keychain account一早已分開
+    /// (googleDrive / dropbox),唔共用、唔會互相覆蓋或刪除;
+    /// 值故意唔改,改咗舊token即刻變-25300搵唔到。
+    var keychainAccount289: String { rawValue }
 }
 
 enum CloudSyncError: LocalizedError {
@@ -114,6 +118,28 @@ final class CloudSync {
         UserDefaults.standard.set("\(t.string(from: Date())) \(msg)",
             forKey: "dayday.cloud.status287.\(provider.rawValue)")
     }
+    // v1-289 上次存入診斷獨立保存(只存錯誤碼/refresh有無,唔存token):
+    // 以前狀態得一格,存入失敗碼俾之後「讀取碼-25300」覆蓋晒,
+    // 影相查唔返存入嗰步出咩事。-25300=errSecItemNotFound,
+    // 即係嗰件item根本唔存在,唔係解唔到、唔係鎖機讀唔到
+    // (鎖機未首次解鎖係-25308)。下次失敗狀態會帶埋上次存入碼:
+    // 存入碼0驗證成功但之後-25300=存完之後item消失/存取組變咗;
+    // 存入碼非0=存嗰陣已失敗;未存過=登入未行到存入嗰步。
+    private func saveDiag289(_ provider: CloudProvider) -> String {
+        UserDefaults.standard.string(
+            forKey: "dayday.cloud.saveDiag289.\(provider.rawValue)") ?? "未存過"
+    }
+    private func noteSaveDiag289(_ provider: CloudProvider, _ msg: String) {
+        UserDefaults.standard.set(String(msg.prefix(160)),
+            forKey: "dayday.cloud.saveDiag289.\(provider.rawValue)")
+    }
+    /// 狀態行用:讀取碼行先(影相截圖都睇到),跟住記憶體同上次存入。
+    private func diag289(_ provider: CloudProvider) -> String {
+        let readCode = Keychain.loadStatus(
+            account: provider.keychainAccount289).1
+        let mem = memoryToken288[provider.rawValue] == nil ? "無" : "有"
+        return "讀取碼\(readCode) 記憶體=\(mem) 上次存入:\(saveDiag289(provider))"
+    }
     // v1-287 還原守衛:還原前將token留喺記憶體,還原後驗證
     // Keychain仲有冇token;冇咗就寫返入去,唔俾還原食走連接。
     // (查過importData本身冇掂Keychain,呢個係保險,唔係證實根源)
@@ -121,28 +147,41 @@ final class CloudSync {
     func beginRestoreGuard287(_ provider: CloudProvider) {
         if let token = load(provider) {
             restoreGuard287[provider.rawValue] = token
-            noteStatus287(provider, "還原前:已連接,token存在")
+            noteStatus287(provider, "還原前:token存在 refresh=\(token.refreshToken == nil ? "無" : "有") \(diag289(provider))")
         } else {
-            noteStatus287(provider, "還原前:搵唔到token(未連接)")
+            noteStatus287(provider, "還原前:冇token refresh=無 \(diag289(provider))")
         }
     }
     func endRestoreGuard287(_ provider: CloudProvider) -> Bool {
         defer { restoreGuard287[provider.rawValue] = nil }
+        // Keychain真係仲有可解token先講「保留」;得記憶體要明講暫存。
+        if let raw = Keychain.load(account: provider.keychainAccount289),
+           (try? JSONDecoder().decode(Token.self, from: raw)) != nil {
+            noteStatus287(provider, "還原後:Keychain token保留 \(diag289(provider))")
+            return true
+        }
+        if let token = restoreGuard287[provider.rawValue] {
+            if save(token, for: provider) {
+                noteStatus287(provider, "還原後:token曾消失,已寫返並驗證成功 \(saveDiag289(provider))")
+                return true
+            }
+            // save失敗都已放記憶體:今次照用到,唔扮永久保留。
+            noteStatus287(provider, "還原後:Keychain寫唔返,暫存記憶體,重開App要再登入 \(saveDiag289(provider))")
+            return load(provider) != nil
+        }
         if load(provider) != nil {
-            noteStatus287(provider, "還原後:已連接,token保留")
+            noteStatus287(provider, "還原後:得記憶體暫存,重開App要再登入 \(diag289(provider))")
             return true
         }
-        if let token = restoreGuard287[provider.rawValue],
-           (try? save(token, for: provider)) != nil, load(provider) != nil {
-            noteStatus287(provider, "還原後:token曾消失,已寫返,已連接")
-            return true
-        }
-        noteStatus287(provider, "還原後:token冇咗,變未連接")
+        noteStatus287(provider, "還原後:冇token,變未連接 \(diag289(provider))")
         return false
     }
 
     /// Interactive OAuth connect (system browser sheet + PKCE).
     func connect(_ provider: CloudProvider) async throws {
+        // v1-289 每步寫狀態:以前登入/換token失敗唔寫狀態,
+        // 舊「讀取碼-25300」留喺度,分唔到係未存過定存唔入。
+        noteStatus287(provider, "連接開始 \(diag289(provider))")
         let verifier = Self.makeCodeVerifier()
         let state = Self.randomString(length: 24)
         let url = try authorizeURL(provider: provider, verifier: verifier, state: state)
@@ -160,32 +199,42 @@ final class CloudSync {
         guard let code = value("code") else {
             throw CloudSyncError.invalidResponse(value("error") ?? "no code")
         }
-        var token = try await exchangeCode(provider: provider, code: code,
+        noteStatus287(provider, "登入回來,換token中")
+        var token: Token
+        do {
+            token = try await exchangeCode(provider: provider, code: code,
                                            verifier: verifier)
+        } catch {
+            // 未行到存入嗰步就失敗:明講,唔好俾舊-25300誤導。
+            noteStatus287(provider, "換token失敗,未存Keychain:\(error.localizedDescription) \(diag289(provider))")
+            noteError286(provider, "token exchange: \(error.localizedDescription)")
+            throw error
+        }
         // v1-286 Google唔係次次回refresh_token:以前直接覆寫,
         // 舊refresh token俾食走,1小時後又要重新登入,次次都係。
         if token.refreshToken == nil {
             token.refreshToken = load(provider)?.refreshToken
         }
-        // v1-288 存完即刻讀返驗證先算連接成功(save入面做),
-        // 以前狀態行喺驗證之前已寫「連接成功」,跟住先發現
-        // Keychain冇token,用戶睇落前後矛盾又loop登入。
-        do {
-            try save(token, for: provider)
-        } catch {
-            // save已將token放記憶體暫存,今次開App期間照用到;
-            // 明報存取錯誤碼,唔扮永久連接成功。
-            noteError286(provider, "keychain save: \(error.localizedDescription)")
-            throw error
+        noteStatus287(provider, "換token成功 refresh=\(token.refreshToken == nil ? "無" : "有"),存Keychain中")
+        // v1-289 存完讀返驗證成功先報連接成功。驗證失敗唔扮成功:
+        // 拋錯俾設定頁顯示存入碼/讀取碼,但token已喺記憶體暫存,
+        // isConnected照計已連接,用戶即刻撳下載還原就用到,
+        // 唔使再彈登入loop;重開App先要再登入,狀態行明講。
+        guard save(token, for: provider) else {
+            noteError286(provider, "keychain save failed, memory only: \(saveDiag289(provider))")
+            throw CloudSyncError.invalidResponse(
+                "已登入但Keychain存唔入(\(saveDiag289(provider)))。今次唔使再登入,可即刻下載;重開App要再登入。")
         }
-        noteStatus287(provider, "連接成功,已存Keychain並讀返驗證,refreshToken=\(token.refreshToken == nil ? "無" : "有")")
+        noteStatus287(provider, "連接成功,Keychain讀返驗證成功 \(saveDiag289(provider))")
         noteError286(provider, "")
     }
 
     func disconnect(_ provider: CloudProvider) {
         memoryToken288[provider.rawValue] = nil
-        Keychain.delete(account: provider.rawValue)
-        noteStatus287(provider, "已中斷連接")
+        restoreGuard287[provider.rawValue] = nil
+        let delCode = Keychain.delete(account: provider.keychainAccount289)
+        noteSaveDiag289(provider, "中斷後未存過")
+        noteStatus287(provider, "已中斷連接 刪除碼\(delCode)")
     }
 
     /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
@@ -195,11 +244,13 @@ final class CloudSync {
         } // v1-277 空檔唔俾覆蓋雲端
         // v1-286 唔再自動彈登入(v285嗰招實機次次斷):過期就明報,
         // 用戶撳重新連接,登入狀態保留唔刪token。
+        noteStatus287(provider, "上載開始 \(diag289(provider))")
         let access = try await validAccessToken(provider)
         switch provider {
         case .googleDrive: try await driveUpload(data, accessToken: access)
         case .dropbox: try await dropboxUpload(data, accessToken: access)
         }
+        noteStatus287(provider, "上載成功 \(diag289(provider))")
         UserDefaults.standard.set(Date().timeIntervalSince1970,
                                   forKey: "dayday.cloud.lastUpload.\(provider.rawValue)")
     }
@@ -211,7 +262,7 @@ final class CloudSync {
         // v1-286 同上載:下載唔自動彈Google登入,refresh唔到就報
         // 登入已過期,token保留,用戶撳重新連接先登入。
         // v1-287 每步寫即時狀態,唔再靠估邊步斷。
-        noteStatus287(provider, "下載開始:連接=\(isConnected(provider) ? "已連接" : "未連接")")
+        noteStatus287(provider, "下載開始:連接=\(isConnected(provider) ? "已連接" : "未連接") refresh=\(load(provider)?.refreshToken == nil ? "無" : "有") \(diag289(provider))")
         let access = try await validAccessToken(provider)
         noteStatus287(provider, "下載:access token可用,搵備份檔")
         var found: [Data] = []
@@ -381,41 +432,59 @@ final class CloudSync {
     }
 
     private func forceRefresh286(_ provider: CloudProvider) async throws -> String {
-        guard let token = load(provider), let refresh = token.refreshToken else {
+        guard let token = load(provider) else {
+            noteStatus287(provider, "refresh唔到:冇token refresh=無 \(diag289(provider))")
+            throw CloudSyncError.needsReconnect(provider)
+        }
+        guard let refresh = token.refreshToken else {
+            noteStatus287(provider, "refresh唔到:refresh=無 \(diag289(provider))")
             throw CloudSyncError.needsReconnect(provider)
         }
         let clientID = provider == .googleDrive
             ? CloudConfig.googleClientID : CloudConfig.dropboxAppKey
+        let renewed: Token
         do {
-            let renewed = try await postToken(provider: provider, fields: [
+            renewed = try await postToken(provider: provider, fields: [
                 "grant_type": "refresh_token",
                 "refresh_token": refresh,
                 "client_id": clientID,
             ], existingRefreshToken: refresh)
-            try save(renewed, for: provider)
-            noteError286(provider, "")
-            noteStatus287(provider, "refresh成功,新access可用")
-            return renewed.accessToken
         } catch {
+            // v1-289 refresh失敗唔刪token(以前都冇刪,明講俾狀態行):
+            // 舊token留低,access未過期照用,過期先要重新連接。
             noteError286(provider, "refresh: \(error.localizedDescription)")
-            noteStatus287(provider, "refresh失敗:\(error.localizedDescription)")
+            noteStatus287(provider, "refresh失敗,token保留唔刪:\(error.localizedDescription) \(diag289(provider))")
             throw CloudSyncError.needsReconnect(provider)
         }
+        // v1-289 以前save拋錯會俾上面catch當refresh失敗,
+        // 明明refresh成功都報登入過期彈登入。依家存唔入Keychain
+        // 都照用新access(記憶體暫存),狀態行寫存入碼/讀取碼。
+        if save(renewed, for: provider) {
+            noteError286(provider, "")
+            noteStatus287(provider, "refresh成功,新access可用 \(saveDiag289(provider))")
+        } else {
+            noteError286(provider, "keychain save after refresh: \(saveDiag289(provider))")
+            noteStatus287(provider, "refresh成功但Keychain存唔入,暫存記憶體照用 \(saveDiag289(provider))")
+        }
+        return renewed.accessToken
     }
     private func validAccessToken(_ provider: CloudProvider) async throws -> String {
         guard let token = load(provider) else {
-            // v1-286 有data但解唔到唔好報未連接誤導:報登入已過期
-            if Keychain.load(account: provider.rawValue) != nil {
-                noteError286(provider, "token decode failed")
-                noteStatus287(provider, "失敗:Keychain有data但解唔到token")
+            // v1-289 讀取碼+記憶體+上次存入一齊寫:分到係未存過、
+            // 存唔入、定存完之後消失。呢度記憶體必然係無,
+            // 有記憶體暫存load()唔會返nil,唔會行到呢度彈登入。
+            let (raw289, readCode289) = Keychain.loadStatus(
+                account: provider.keychainAccount289)
+            if raw289 != nil {
+                noteError286(provider, "token decode failed, load status \(readCode289); last save: \(saveDiag289(provider))")
+                noteStatus287(provider, "失敗:Keychain有data但解唔到token 讀取碼\(readCode289) 記憶體=無 refresh=無 上次存入:\(saveDiag289(provider))")
                 throw CloudSyncError.needsReconnect(provider)
             }
-            let st288 = Keychain.loadStatus(account: provider.rawValue).1
-            noteStatus287(provider, "失敗:Keychain冇token(讀取碼\(st288)),未連接")
-            noteError286(provider, "keychain load status \(st288)")
+            noteStatus287(provider, "失敗:冇token 讀取碼\(readCode289) 記憶體=無 refresh=無 上次存入:\(saveDiag289(provider)),未連接")
+            noteError286(provider, "keychain load status \(readCode289); last save: \(saveDiag289(provider))")
             throw CloudSyncError.notConnected(provider)
         }
-        noteStatus287(provider, "token存在,refresh=\(token.refreshToken == nil ? "無" : "有"),過期剩\(Int(token.expiresAt.timeIntervalSinceNow / 60))分鐘")
+        noteStatus287(provider, "token存在 refresh=\(token.refreshToken == nil ? "無" : "有") 過期剩\(Int(token.expiresAt.timeIntervalSinceNow / 60))分鐘 \(diag289(provider))")
         // v1-286 提早10分鐘refresh,唔等過期先發現refresh唔到
         if token.expiresAt.timeIntervalSinceNow > 600 {
             return token.accessToken
@@ -423,8 +492,9 @@ final class CloudSync {
         if token.refreshToken != nil {
             do { return try await forceRefresh286(provider) }
             catch {
-                // refresh失敗但access仲未過期就照用,唔即刻斷
+                // refresh失敗唔刪token;access仲未過期就照用,唔即刻斷
                 if token.expiresAt.timeIntervalSinceNow > 0 {
+                    noteStatus287(provider, "refresh失敗,token保留唔刪,access未過期照用 \(diag289(provider))")
                     return token.accessToken
                 }
                 throw error
@@ -433,36 +503,72 @@ final class CloudSync {
         if token.expiresAt.timeIntervalSinceNow > 0 {
             return token.accessToken
         }
-        noteError286(provider, "no refresh token")
-        noteStatus287(provider, "失敗:access過期又冇refresh token")
+        noteError286(provider, "no refresh token; last save: \(saveDiag289(provider))")
+        noteStatus287(provider, "失敗:access過期 refresh=無 \(diag289(provider))")
         throw CloudSyncError.needsReconnect(provider)
     }
 
-    private func save(_ token: Token, for provider: CloudProvider) throws {
-        // 先放記憶體暫存:Keychain出事今次開App都用到,唔loop登入
+    /// v1-289 回傳Keychain係咪存入並讀返驗證成功;失敗唔拋錯,
+    /// 由呼叫方決定點報(connect明報未永久連接、refresh照用)。
+    /// 存入碼/讀取碼/refresh有無寫入saveDiag289獨立保存,
+    /// 之後狀態覆蓋都查得返。token先放記憶體暫存,
+    /// Keychain出事今次開App都用到,唔loop登入。
+    @discardableResult
+    private func save(_ token: Token, for provider: CloudProvider) -> Bool {
         memoryToken288[provider.rawValue] = token
-        let data = try JSONEncoder().encode(token)
-        var st288 = Keychain.save(data, account: provider.rawValue)
-        // 存完即刻讀返逐byte對:對唔上就刪走再add一次再驗
-        if st288 != errSecSuccess || Keychain.load(account: provider.rawValue) != data {
-            Keychain.delete(account: provider.rawValue)
-            st288 = Keychain.save(data, account: provider.rawValue)
+        let refresh289 = token.refreshToken == nil ? "無" : "有"
+        guard let data = try? JSONEncoder().encode(token) else {
+            let diag = "存入碼encode失敗 讀取碼未讀 refresh=\(refresh289) 驗證失敗"
+            noteSaveDiag289(provider, diag)
+            noteStatus287(provider, "Keychain存入失敗:\(diag),暫存記憶體,重開App要再登入")
+            return false
         }
-        guard st288 == errSecSuccess,
-              let back288 = Keychain.load(account: provider.rawValue),
-              back288 == data,
-              (try? JSONDecoder().decode(Token.self, from: back288)) != nil else {
-            noteStatus287(provider, "Keychain存入失敗(碼\(st288)),token暫存記憶體,重開App可能要再登入")
-            throw CloudSyncError.invalidResponse("keychain save status \(st288)")
+        var (saveCode289, saveDetail289) = Keychain.save(
+            data, account: provider.keychainAccount289)
+        var (back289, readCode289) = Keychain.loadStatus(
+            account: provider.keychainAccount289)
+        var diag = "存入碼\(saveCode289)(\(saveDetail289)) 讀取碼\(readCode289) refresh=\(refresh289)"
+        // 存完即刻讀返逐byte對:對唔上就刪走再add一次再驗,
+        // 刪除碼/第二次存入碼/讀取碼全部記低,唔再得一個碼估。
+        if saveCode289 != errSecSuccess || back289 != data {
+            let delCode289 = Keychain.delete(
+                account: provider.keychainAccount289)
+            (saveCode289, saveDetail289) = Keychain.save(
+                data, account: provider.keychainAccount289)
+            (back289, readCode289) = Keychain.loadStatus(
+                account: provider.keychainAccount289)
+            diag += " 重試刪碼\(delCode289) 存入2碼\(saveCode289)(\(saveDetail289)) 讀取2碼\(readCode289)"
         }
+        let verified289 = saveCode289 == errSecSuccess && back289 == data
+            && back289.flatMap {
+                try? JSONDecoder().decode(Token.self, from: $0)
+            } != nil
+        diag += verified289 ? " 驗證成功" : " 驗證失敗"
+        noteSaveDiag289(provider, diag)
+        if !verified289 {
+            noteStatus287(provider, "Keychain存入失敗:\(diag),暫存記憶體,重開App要再登入")
+        }
+        return verified289
     }
 
     private func load(_ provider: CloudProvider) -> Token? {
-        if let data = Keychain.load(account: provider.rawValue),
-           let token = try? JSONDecoder().decode(Token.self, from: data) {
-            return token
+        let keychainToken = Keychain.load(
+            account: provider.keychainAccount289).flatMap {
+            try? JSONDecoder().decode(Token.self, from: $0)
         }
-        return memoryToken288[provider.rawValue]
+        let memoryToken = memoryToken288[provider.rawValue]
+        // v1-289 兩邊都有就用較新嗰份:refresh後Keychain存唔入嗰陣,
+        // 舊Keychain token唔好蓋過記憶體入面新token。
+        switch (keychainToken, memoryToken) {
+        case let (stored?, memory?):
+            return memory.expiresAt > stored.expiresAt ? memory : stored
+        case let (stored?, nil):
+            return stored
+        case let (nil, memory?):
+            return memory
+        case (nil, nil):
+            return nil
+        }
     }
 
     // MARK: Google Drive (appDataFolder, REST v3)
@@ -624,12 +730,14 @@ private final class CloudPresentationProvider: NSObject,
 private enum Keychain {
     private static let service = "com.siusang.dayday.cloud"
 
-    /// v1-288 回傳OSStatus俾狀態行顯示錯誤碼,唔再淨係true/false估。
-    /// 存/讀/刪用同一service+account(查過code一致)。
-    /// Update淨改value data,唔改accessible:以前update連
-    /// accessible一齊改,舊item accessibility唔同時有機會
-    /// update失敗(推測,未實機證實);accessible只喺add嗰陣定。
-    static func save(_ data: Data, account: String) -> OSStatus {
+    /// v1-289 回傳最終碼+update/add分段碼俾狀態行,唔再得一個碼估:
+    /// update-25300/add非0=新item add唔入(例如-34018缺entitlement,
+    /// 推測未證實);update非0非-25300=舊item改唔到。
+    /// 存/讀/刪用同一service+account(查過code一致,account分provider)。
+    /// Update淨改value data,唔改accessible;accessible只喺add嗰陣定
+    /// AfterFirstUnlockThisDeviceOnly:首次解鎖後背景都讀到,
+    /// 未首次解鎖讀唔到係-25308,唔係今次影相嘅-25300。
+    static func save(_ data: Data, account: String) -> (OSStatus, String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -637,15 +745,16 @@ private enum Keychain {
         ]
         let st = SecItemUpdate(query as CFDictionary,
                                [kSecValueData as String: data] as CFDictionary)
-        if st == errSecSuccess { return st }
+        if st == errSecSuccess { return (st, "update\(st)") }
         if st == errSecItemNotFound {
             var add = query
             add[kSecValueData as String] = data
             add[kSecAttrAccessible as String] =
                 kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            return SecItemAdd(add as CFDictionary, nil)
+            let addSt = SecItemAdd(add as CFDictionary, nil)
+            return (addSt, "update\(st)/add\(addSt)")
         }
-        return st
+        return (st, "update\(st)")
     }
 
     static func loadStatus(account: String) -> (Data?, OSStatus) {
@@ -666,12 +775,13 @@ private enum Keychain {
         loadStatus(account: account).0
     }
 
-    static func delete(account: String) {
+    @discardableResult
+    static func delete(account: String) -> OSStatus {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        SecItemDelete(query as CFDictionary)
+        return SecItemDelete(query as CFDictionary)
     }
 }

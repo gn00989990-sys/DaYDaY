@@ -48,8 +48,125 @@ func downscaledJPEG(_ data: Data, maxSide: CGFloat = 1024) -> Data {
     return out.jpegData(compressionQuality: 0.8) ?? data
 }
 
+// MARK: - v1-289 備忘/記數背景真跟主頁
+// v1-288 衰喺邊:備忘/記數淨係喺VStack加咗homeList288(List底透明),
+// 但NavigationStack入面根本冇背景層,佢個實色底遮死ContentView
+// 後面張背景相,List底透明露出嚟嘅只係NavigationStack白底,
+// 所以實機完全冇跟到。v1-289每版自己喺NavigationStack入面
+// 最底放PageBackground289,公式同月曆頁一模一樣(底色+背景相+
+// 半透底色洗淡),List透明、行卡半透明,背景圖先真係透到出嚟。
+// 用現有API:store.backgroundImageURL + settings.backgroundHex /
+// homeAlpha / backgroundImageAlpha,唔靠Models嗰個HomeBackground288。
+struct PageBackground289: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        let settings = store.data.settings
+        ZStack {
+            Color(hex: settings.backgroundHex)
+            if let url = store.backgroundImageURL,
+               let img = UIImage(contentsOfFile: url.path) {
+                GeometryReader { geo in
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .opacity(min(max(settings.backgroundImageAlpha, 0), 1))
+                }
+            }
+            Color(hex: settings.backgroundHex).opacity(
+                settings.backgroundImageName.isEmpty
+                    ? max(0.2, min(settings.homeAlpha, 1))
+                    : max(0.05, min(settings.homeAlpha, 1)
+                        * (1 - min(max(settings.backgroundImageAlpha, 0), 1))))
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+extension View {
+    /// v1-289 List/Form底透明露出PageBackground289,行卡半透明。
+    /// 要直接加喺List上面,唔好加喺外面個VStack度(v1-288教訓)。
+    /// 行底用secondarySystemBackground半透明:淺色模式近白、
+    /// 深色模式深灰,字色跟primary兩邊都睇得清。
+    func pageList289() -> some View {
+        self.scrollContentBackground(.hidden)
+            .listRowBackground(Color(.secondarySystemBackground).opacity(0.72))
+    }
+}
+
+// MARK: - v1-289 月曆/備忘錄切換條(跟Android:年月下面,
+// 左邊漩渦圖標,月曆藍/備忘錄灰,㩒邊個邊個變藍)
+struct HomeSwitchBar289: View {
+    @EnvironmentObject var store: Store
+    @Binding var showMemo: Bool
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("🌀").font(.system(size: 20))
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(LinearGradient(
+                    colors: [Color(hex: "#7C3AED"), Color(hex: "#2563EB")],
+                    startPoint: .topLeading, endPoint: .bottomTrailing)))
+                .accessibilityHidden(true)
+            pill289(title: store.t("calendar"), active: !showMemo) { showMemo = false }
+            pill289(title: store.t("memo"), active: showMemo) { showMemo = true }
+        }
+        .padding(.horizontal, 8)
+    }
+    private func pill289(title: String, active: Bool,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.bold())
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .foregroundColor(active ? .white : Color(hex: "#334155"))
+                .background(LinearGradient(
+                    colors: active ? [Color(hex: "#3B9BD4"), Color(hex: "#1D6FA5")]
+                                   : [Color(hex: "#F1F5F9"), Color(hex: "#CBD5E1")],
+                    startPoint: .top, endPoint: .bottom))
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(Color.white.opacity(0.5), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// v1-289 截而家成個畫面(window snapshot),分享截圖用。
+/// 呼叫前要等分享選單收埋,唔好截埋個選單入去。
+@MainActor
+func windowSnapshot289() -> UIImage? {
+    let scenes = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+    guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+            ?? scenes.first,
+          let window = scene.windows.first(where: { $0.isKeyWindow })
+            ?? scene.windows.first else { return nil }
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = window.screen.scale
+    format.opaque = true
+    return UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
+        window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+    }
+}
+
+/// v1-289 月曆格金額標籤格式(跟Android:-$16 / -$149.40 / -$2,005,
+/// 整數唔出分毫,有分先出兩位,千位加逗號)
+func dayMoneyLabel289(cents: Int, isIncome: Bool) -> String {
+    let v = abs(cents)
+    var dollars = "\(v / 100)"
+    var grouped = ""
+    while dollars.count > 3 {
+        grouped = "," + String(dollars.suffix(3)) + grouped
+        dollars = String(dollars.dropLast(3))
+    }
+    grouped = dollars + grouped
+    let frac = v % 100
+    let body = frac == 0 ? grouped
+        : grouped + "." + String(format: "%02d", frac)
+    return (isIncome ? "+$" : "-$") + body
+}
+
 struct CalendarView: View {
     @EnvironmentObject var store: Store
+    // v1-289 月曆/備忘錄切換(DaYDaYApp持有,底欄已刪)
+    var showMemo289: Binding<Bool>? = nil
     @State private var mode: HomeMode = .month
     @State private var month: Date = Date().dayStart
     @State private var anchorDay: Date = Date().dayStart
@@ -65,6 +182,8 @@ struct CalendarView: View {
     @State private var shareItem: ShareItem? = nil
     @State private var showWeather287 = false // v1-287 天氣搬頂部
     @State private var showTown287 = false // v1-287 年曆再縮入城鎮
+    @State private var showShareChoice289 = false // v1-289 分享揀班表/截圖
+    @State private var isekaiURL289: URL? = nil // v1-289 入城鎮穿越片(播緊先有值)
 
     private var settings: AppSettings { store.data.settings }
     private var ink: Color {
@@ -114,6 +233,11 @@ struct CalendarView: View {
         NavigationStack {
             VStack(spacing: 6) {
                 header
+                // v1-289 年月下面切換條(漩渦+月曆/備忘錄),
+                // 喺工具箱/天氣/年月/今月嗰行下面,唔撞位
+                if let showMemo289 {
+                    HomeSwitchBar289(showMemo: showMemo289)
+                }
                 legendRow
                 Group {
                     switch mode {
@@ -174,6 +298,20 @@ struct CalendarView: View {
                     .zIndex(10)
                 }
             }
+            // v1-289 入城鎮穿越片:全屏播完先入城鎮,
+            // 播唔到/5秒保險由IsekaiVideo289自己收尾叫onFinish
+            .overlay {
+                if let isekaiURL289 {
+                    IsekaiVideo289(url: isekaiURL289) {
+                        self.isekaiURL289 = nil
+                        withAnimation(.easeInOut(duration: 0.35)) { showTown287 = true }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.black)
+                    .ignoresSafeArea()
+                    .zIndex(20)
+                }
+            }
             .gesture(pinchGesture)
             .onAppear {
                 if !didInitMode {
@@ -196,6 +334,18 @@ struct CalendarView: View {
                 WeatherView().environmentObject(store)
             }
             .sheet(item: $shareItem) { item in ShareSheet(items: [item.image]) }
+            // v1-289 分享加返截圖:揀班表(更表卡)或者截圖(而家月曆畫面)
+            .confirmationDialog("分享", isPresented: $showShareChoice289,
+                                titleVisibility: .visible) {
+                Button("分享班表") {
+                    if let img = renderShareImage(
+                        RosterShareCard(month: month).environmentObject(store)) {
+                        shareItem = ShareItem(image: img)
+                    }
+                }
+                Button("分享截圖") { captureScreenshot289() }
+                Button("取消", role: .cancel) {}
+            }
         }
     }
 
@@ -209,7 +359,49 @@ struct CalendarView: View {
                 else if v < 0.80 { zoomOut() }
             }
     }
+    // v1-289 分享截圖:等選單收埋先截window,唔好截埋選單;
+    // 截唔到就用ImageRenderer重畫月曆版面頂上,唔好㩒完冇反應
+    private func captureScreenshot289() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            Task { @MainActor in
+            if let img = windowSnapshot289() {
+                shareItem = ShareItem(image: img)
+            } else if let img = renderShareImage(
+                ZStack {
+                    PageBackground289()
+                    VStack(spacing: 6) {
+                        header
+                        if let showMemo289 {
+                            HomeSwitchBar289(showMemo: showMemo289)
+                        }
+                        legendRow
+                        monthView
+                        if mode == .month { monthAffairs }
+                    }
+                    .padding(.vertical, 8)
+                }
+                .frame(width: 390, height: 760)
+                .environmentObject(store)) {
+                shareItem = ShareItem(image: img)
+            }
+            }
+        }
+    }
+    // v1-289 年曆再縮入城鎮:隨機揀一條穿越片全屏播,
+    // bundle搵唔到片就直接入城鎮,唔卡死
+    private func enterTown289() {
+        let names = ["isekai_a", "isekai_b", "isekai_c"].shuffled()
+        if let url = names.compactMap({
+            Bundle.main.url(forResource: $0, withExtension: "mp4")
+        }).first {
+            isekaiURL289 = url
+        } else {
+            showTown287 = true
+        }
+    }
     private func zoomIn() {
+        // v1-289 城鎮/穿越片開緊嗰陣,底層月曆唔好再食縮放手勢
+        guard !showTown287, isekaiURL289 == nil else { return }
         withAnimation {
             switch mode {
             case .year:
@@ -223,6 +415,7 @@ struct CalendarView: View {
         }
     }
     private func zoomOut() {
+        guard !showTown287, isekaiURL289 == nil else { return }
         withAnimation {
             switch mode {
             case .today, .week:
@@ -232,8 +425,8 @@ struct CalendarView: View {
                 year = Calendar.hk.component(.year, from: month)
                 mode = .year
             case .year:
-                // v1-287 年曆再縮細:動畫入城鎮(跟Android入口)
-                showTown287 = true
+                // v1-289 年曆再縮細:隨機穿越片全屏播完先入城鎮
+                enterTown289()
             }
         }
     }
@@ -505,14 +698,10 @@ struct CalendarView: View {
                     capsule287(Text("🔍").font(.system(size: fs(14))))
                 }
                 .accessibilityLabel(store.t("search"))
-                Button {
-                    if let img = renderShareImage(RosterShareCard(month: month).environmentObject(store)) {
-                        shareItem = ShareItem(image: img)
-                    }
-                } label: {
+                Button { showShareChoice289 = true } label: {
                     capsule287(Text("分享").font(.subheadline.bold()))
                 }
-                .accessibilityLabel("分享更表")
+                .accessibilityLabel("分享")
             }
             if affairs.events.isEmpty && affairs.anniversaries.isEmpty {
                 Text("本月未有事務").font(.caption).foregroundColor(.secondary)
@@ -577,13 +766,23 @@ struct DayCell: View {
     private func fs(_ n: CGFloat) -> CGFloat {
         n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
     }
+    // v1-289 該日記數總額:直接讀store記數記錄,改/刪即時跟住變
+    private var dayMoney289: (income: Int, expense: Int) {
+        var income = 0
+        var expense = 0
+        for e in store.data.expenses where e.date.key == day.key {
+            if e.isIncome { income += e.amountCents } else { expense += e.amountCents }
+        }
+        return (income, expense)
+    }
 
     var body: some View {
         let holiday = store.holiday(on: day)
         let isToday = day.key == Date().key
         let evs = store.events(on: day)
         let annivs = store.anniversaries(on: day)
-        let expense = store.dayExpenseTotal(day)
+        let money289 = dayMoney289
+        let hasMoney289 = money289.income > 0 || money289.expense > 0
         let dimmed = highlightShift != nil && highlightShift != shift
         let todayRing: Color = settings.fluorescentEnabled
             ? Color(hex: settings.fluorescentHex) : .orange
@@ -591,25 +790,62 @@ struct DayCell: View {
             if mode == 4 && !shift.isEmpty {
                 pureShiftCell(holiday: holiday, evs: evs, annivs: annivs)
             } else {
-                standardCell(holiday: holiday, evs: evs, annivs: annivs, expense: expense)
+                standardCell(holiday: holiday, evs: evs, annivs: annivs,
+                             hasMoney289: hasMoney289)
             }
         }
         .padding(3)
         .frame(height: 74, alignment: .topLeading)
         .background(cellBackground(holiday: holiday))
+        // v1-289 記數金額標籤釘喺格底(跟Android白底條):
+        // 支出紅字靠右(-$16),收入綠字(+$),兩樣都有就收入左支出右,
+        // 唔遮日期/班次/勞字(嗰啲喺格頂)
+        .overlay(alignment: .bottom) {
+            if hasMoney289 {
+                HStack(spacing: 2) {
+                    if money289.income > 0 && money289.expense > 0 {
+                        Text(dayMoneyLabel289(cents: money289.income, isIncome: true))
+                            .foregroundColor(Color(hex: "#15803D"))
+                        Spacer(minLength: 0)
+                        Text(dayMoneyLabel289(cents: money289.expense, isIncome: false))
+                            .foregroundColor(.red)
+                    } else if money289.expense > 0 {
+                        Spacer(minLength: 0)
+                        Text(dayMoneyLabel289(cents: money289.expense, isIncome: false))
+                            .foregroundColor(.red)
+                    } else {
+                        Spacer(minLength: 0)
+                        Text(dayMoneyLabel289(cents: money289.income, isIncome: true))
+                            .foregroundColor(Color(hex: "#15803D"))
+                    }
+                }
+                .font(.system(size: fs(8.5), weight: .bold))
+                .lineLimit(1).minimumScaleFactor(0.55)
+                .padding(.horizontal, 4).padding(.vertical, 1.5)
+                .background(Color.white.opacity(0.88))
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                .padding(.horizontal, 2).padding(.bottom, 2)
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
-            // diary mark bottom-right (Android v1-117)
+            // diary mark bottom-right (Android v1-117);
+            // v1-289 有金額標籤嗰陣升上少少,唔好遮住金額
             if store.hasDiary(on: day) {
-                Text("📓").font(.system(size: fs(9))).padding(2)
+                Text("📓").font(.system(size: fs(9)))
+                    .padding(.trailing, 2)
+                    .padding(.bottom, hasMoney289 ? 17 : 2)
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 8)
             .stroke(isToday ? todayRing
                     : (highlightShift == shift && highlightShift != nil && !shift.isEmpty
-                       ? shiftColor : Color.clear),
+                       ? shiftColor
+                       // v1-289 勞工假期格紅框(跟Android截圖25/26/1號格)
+                       : (holiday?.1 == true ? Color.red : Color.clear)),
                     // v1-288 今日雙框:外框粗
                     lineWidth: isToday ? 2.5
-                        : (highlightShift == shift && highlightShift != nil) ? 2 : 0))
+                        : (highlightShift == shift && highlightShift != nil) ? 2
+                        : (holiday?.1 == true ? 1.4 : 0)))
         .overlay {
             // v1-288 今日雙框:內框幼,唔遮數字同班次
             if isToday {
@@ -635,9 +871,31 @@ struct DayCell: View {
         return Color(hex: settings.softHex).opacity(max(0.2, min(settings.homeAlpha, 1)))
     }
 
+    // v1-289「勞」細紅標:右上角紅圓白字,唔遮日期同班次
+    private var labourBadge289: some View {
+        Text("勞").font(.system(size: fs(8), weight: .bold))
+            .foregroundColor(.white)
+            .frame(width: fs(14), height: fs(14))
+            .background(Color.red).clipShape(Circle())
+    }
+    // v1-289 假期名紅字細行:白底圓角條,長名最多兩行自動縮
+    private func holidayName289(_ name: String) -> some View {
+        Text(name)
+            .font(.system(size: fs(8), weight: .bold))
+            .foregroundColor(.red)
+            .lineLimit(2).minimumScaleFactor(0.65)
+            .padding(.horizontal, 3).padding(.vertical, 1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.85))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+
     private func standardCell(holiday: (String, Bool)?, evs: [CalEvent],
-                              annivs: [Anniversary], expense: Int) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+                              annivs: [Anniversary], hasMoney289: Bool) -> some View {
+        // v1-289 格位有限:有假期名/金額標籤嗰陣事件少顯示一項,
+        // 唔好俾格底金額條遮住事件字
+        let shownEvs = max(1, 3 - (holiday != nil ? 1 : 0) - (hasMoney289 ? 1 : 0))
+        return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 2) {
                 Text("\(Calendar.hk.component(.day, from: day))")
                     .font(.system(size: fs(12), weight: .bold))
@@ -646,11 +904,7 @@ struct DayCell: View {
                     .lineLimit(1).minimumScaleFactor(0.45)
                     .layoutPriority(2)
                     .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
-                if holiday?.1 == true {
-                    Text("勞").font(.system(size: fs(8), weight: .bold)).foregroundColor(.white)
-                        .padding(2).background(Color.red).clipShape(Circle())
-                }
-                Spacer()
+                Spacer(minLength: 0)
                 if mode == 1 && !shift.isEmpty {
                     // circle around the shift's first character
                     Text(store.shiftFirstChar(shift))
@@ -664,18 +918,23 @@ struct DayCell: View {
                         .foregroundColor(ink)
                 }
                 // mode 3: whole-cell colour, no character
+                // v1-289 勞字搬去右上角(以前黐住日期左邊),
+                // 班次圓圈喺佢左邊,兩個都唔遮日期
+                if holiday?.1 == true {
+                    labourBadge289
+                }
             }
             if settings.showLunar {
                 Text(store.lunarText(day)).font(.system(size: fs(8))).foregroundColor(.secondary)
             }
             if let h = holiday {
-                Text(h.0).font(.system(size: fs(8))).foregroundColor(.red).lineLimit(1)
+                holidayName289(h.0)
             }
             ForEach(Array(annivs.prefix(1))) { a in
                 Text(a.icon + a.name)
                     .font(.system(size: fs(8))).foregroundColor(ink).lineLimit(1)
             }
-            ForEach(Array(evs.prefix(3))) { e in
+            ForEach(Array(evs.prefix(shownEvs))) { e in
                 let chip = e.kind == .important ? Color.red : Color(hex: settings.themeHex)
                 Text((e.kind == .important ? "★" : (e.kind == .todo ? (e.done ? "☑" : "☐") : "")) + e.iconDisplay + e.title)
                     .font(.system(size: fs(8)))
@@ -686,11 +945,8 @@ struct DayCell: View {
                     .foregroundColor(store.textColor(on: chip))
                     .clipShape(RoundedRectangle(cornerRadius: 3))
             }
-            if evs.count > 3 {
-                Text("+另外\(evs.count - 3)項").font(.system(size: fs(8))).foregroundColor(.secondary)
-            }
-            if expense > 0 {
-                Text("-\(expense / 100)").font(.system(size: fs(8))).foregroundColor(.secondary)
+            if evs.count > shownEvs {
+                Text("+另外\(evs.count - shownEvs)項").font(.system(size: fs(8))).foregroundColor(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -699,13 +955,20 @@ struct DayCell: View {
     private func pureShiftCell(holiday: (String, Bool)?, evs: [CalEvent],
                                annivs: [Anniversary]) -> some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 2) {
                 Text("\(Calendar.hk.component(.day, from: day))")
                     .font(.system(size: fs(10), weight: .bold))
                     .lineLimit(1).minimumScaleFactor(0.45).layoutPriority(2)
                     .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
-                Spacer()
+                Spacer(minLength: 0)
                 if !annivs.isEmpty { Text(annivs[0].icon).font(.system(size: fs(9))) }
+                // v1-289 純班次模式一樣右上角勞字
+                if holiday?.1 == true {
+                    labourBadge289
+                }
+            }
+            if let h = holiday {
+                holidayName289(h.0)
             }
             Spacer(minLength: 0)
             Text(store.shiftLabel(shift))
@@ -1612,12 +1875,22 @@ struct VoiceAddView: View {
 // MARK: - Memo
 struct MemoView: View {
     @EnvironmentObject var store: Store
+    // v1-289 月曆/備忘錄切換(DaYDaYApp持有,底欄已刪)
+    var showMemo289: Binding<Bool>? = nil
     @State private var filter: String = "全部"
     @State private var editing: CalEvent? = nil
     @State private var editingAnniv: Anniversary? = nil
     var body: some View {
         NavigationStack {
-            VStack {
+            // v1-289 背景層放喺NavigationStack入面最底,
+            // 跟主頁同一張背景圖/底色;List透明、卡半透明
+            ZStack {
+                PageBackgroundView(page: .memo)
+                VStack {
+                if let showMemo289 {
+                    HomeSwitchBar289(showMemo: showMemo289)
+                        .padding(.top, 6)
+                }
                 Picker("篩選", selection: $filter) {
                     ForEach(["全部", "★重要", "☑代辦", "🎂紀念日", "🛒購物"], id: \.self) { Text($0).tag($0) }
                 }.pickerStyle(.segmented).padding(.horizontal)
@@ -1659,10 +1932,14 @@ struct MemoView: View {
                         }
                     }
                 }
+                // v1-289 List底透明+卡半透明,直接加喺List上面
+                .pageList289()
+                }
             }
             .navigationTitle(store.t("memo"))
-            // v1-288 備忘背景跟主頁:底透明露出背景圖,卡片半透明
-            .homeList288()
+            .navigationBarTitleDisplayMode(.inline)
+            // v1-289 導航欄底透明,背景圖透到上頂
+            .toolbarBackground(.hidden, for: .navigationBar)
             .sheet(item: $editing) { e in EventEditView(event: e, isNew: false) }
             .sheet(item: $editingAnniv) { a in AnniversaryEditView(anniversary: a, isNew: false) }
         }

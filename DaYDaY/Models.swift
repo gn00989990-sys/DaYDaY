@@ -282,6 +282,32 @@ struct CustomShift: Identifiable, Codable, Equatable {
     var name: String = ""
     var colorHex: String = "#0E9594"
 }
+/// v1-289 逐頁背景（跟 Android v1-82/92）：mode 0=預設 1=上載圖片
+/// 2=純色 3=跟系統配色；pool=上載相池（最多12張，Documents檔名）。
+struct PageBackground: Codable, Equatable {
+    var mode: Int = 0
+    var colorHex: String = "#F3F5FB"
+    var imageName: String = ""
+    var pool: [String] = []
+    var followHome: Bool = true     // 非主頁：唔設定就跟隨主頁背景
+    var randomUpload: Bool = false  // 每次開App隨機用上載背景
+}
+extension PageBackground {
+    private enum CodingKeys: String, CodingKey {
+        case mode, colorHex, imageName, pool, followHome, randomUpload
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = PageBackground()
+        mode = try c.decodeIfPresent(Int.self, forKey: .mode) ?? d.mode
+        colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? d.colorHex
+        imageName = try c.decodeIfPresent(String.self, forKey: .imageName) ?? d.imageName
+        pool = try c.decodeIfPresent([String].self, forKey: .pool) ?? d.pool
+        followHome = try c.decodeIfPresent(Bool.self, forKey: .followHome) ?? d.followHome
+        randomUpload = try c.decodeIfPresent(Bool.self, forKey: .randomUpload) ?? d.randomUpload
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     var shiftStart: Date = Date().dayStart
     var sequence: [String] = ["A", "P", "N", "O"]
@@ -319,6 +345,17 @@ struct AppSettings: Codable, Equatable {
     var backgroundImageName: String = ""            // v1-274 背景相檔名(Documents)
     var backgroundImageAlpha: Double = 0.35         // 背景相不透明度
     var shiftAlarms: [String: String] = [:]         // 班次 -> "HH:mm|提早分鐘" 空=無
+    // v1-289 逐頁背景：key = home/settings/money/diary/memo
+    var pageBackgrounds: [String: PageBackground] = [:]
+    var bgShareAll: Bool = false                    // 共用全部背景
+    var bgRandomTheme: Bool = false                 // 每次開啟隨機主題背景（主頁）
+    // v1-289 推薦後台（跟 Android referral_*_v1_66/71）
+    var referralEnteredCode: String = ""            // 入咗嘅朋友邀請碼
+    var referralCodeRegistered: Bool = false
+    var referralCodeRecovered: Bool = false
+    var referralLastReport: String = ""             // yyyy-MM-dd
+    var referralMyDays: [String] = []               // 已上報日子
+    var deviceFallbackId: String = ""               // identifierForVendor 攞唔到先用
 }
 
 // Backward-compatible decoding: old saved data (pre v1-46) lacks new keys.
@@ -333,7 +370,10 @@ extension AppSettings {
              defaultHomeMode, autoTextColor, weatherEffects, appLockEnabled,
              testModeFree, referralCode, referralQualified, fluorescentEnabled,
              fluorescentHex, shiftDisplayNames, backgroundImageName,
-             backgroundImageAlpha, shiftAlarms
+             backgroundImageAlpha, shiftAlarms, pageBackgrounds, bgShareAll,
+             bgRandomTheme, referralEnteredCode, referralCodeRegistered,
+             referralCodeRecovered, referralLastReport, referralMyDays,
+             deviceFallbackId
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -373,6 +413,28 @@ extension AppSettings {
         backgroundImageName = try c.decodeIfPresent(String.self, forKey: .backgroundImageName) ?? d.backgroundImageName
         backgroundImageAlpha = try c.decodeIfPresent(Double.self, forKey: .backgroundImageAlpha) ?? d.backgroundImageAlpha
         shiftAlarms = try c.decodeIfPresent([String: String].self, forKey: .shiftAlarms) ?? d.shiftAlarms
+        pageBackgrounds = try c.decodeIfPresent([String: PageBackground].self, forKey: .pageBackgrounds) ?? d.pageBackgrounds
+        bgShareAll = try c.decodeIfPresent(Bool.self, forKey: .bgShareAll) ?? d.bgShareAll
+        bgRandomTheme = try c.decodeIfPresent(Bool.self, forKey: .bgRandomTheme) ?? d.bgRandomTheme
+        referralEnteredCode = try c.decodeIfPresent(String.self, forKey: .referralEnteredCode) ?? d.referralEnteredCode
+        referralCodeRegistered = try c.decodeIfPresent(Bool.self, forKey: .referralCodeRegistered) ?? d.referralCodeRegistered
+        referralCodeRecovered = try c.decodeIfPresent(Bool.self, forKey: .referralCodeRecovered) ?? d.referralCodeRecovered
+        referralLastReport = try c.decodeIfPresent(String.self, forKey: .referralLastReport) ?? d.referralLastReport
+        referralMyDays = try c.decodeIfPresent([String].self, forKey: .referralMyDays) ?? d.referralMyDays
+        deviceFallbackId = try c.decodeIfPresent(String.self, forKey: .deviceFallbackId) ?? d.deviceFallbackId
+        // v1-289 舊背景遷移：舊備份得 backgroundImageName/backgroundHex，
+        // 主頁背景照用返，舊上載相入池做第一張，唔會唔見。
+        if pageBackgrounds["home"] == nil {
+            var home = PageBackground()
+            home.followHome = false
+            home.colorHex = backgroundHex
+            if !backgroundImageName.isEmpty {
+                home.mode = 1
+                home.imageName = backgroundImageName
+                home.pool = [backgroundImageName]
+            }
+            pageBackgrounds["home"] = home
+        }
     }
 }
 
@@ -624,15 +686,19 @@ func parseVoiceInput(_ rawInput: String, reference: Date = Date()) -> ParsedVoic
     return out
 }
 
-// v1-288 主頁背景共用:備忘/記數/設定跟主頁同一張背景圖,
-// 卡片半透明,字睇得清唔遮晒圖。
-struct HomeBackground288: View {
+// v1-289 逐頁背景共用 View：跟 Store.backgroundConfig(for:) 實際設定
+// （共用全部／跟隨主頁已喺 Store 解析好）。其他頁用法：
+//   ZStack { PageBackgroundView(page: .money); 內容 }
+struct PageBackgroundView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.colorScheme) private var colorScheme
+    var page: BgPage = .home
     var body: some View {
+        let cfg = store.backgroundConfig(for: page)
         ZStack {
-            Color(hex: store.data.settings.backgroundHex)
+            baseColor(cfg)
                 .opacity(store.data.settings.homeAlpha)
-            if let url = store.backgroundImageURL,
+            if cfg.mode == 1, let url = store.backgroundImageURL(for: page),
                let img = UIImage(contentsOfFile: url.path) {
                 GeometryReader { geo in
                     Image(uiImage: img).resizable().scaledToFill()
@@ -640,13 +706,24 @@ struct HomeBackground288: View {
                         .clipped()
                         .opacity(store.data.settings.backgroundImageAlpha)
                 }
-                // 洗淡少少,上面啲卡片同字先睇得清
+                // 洗淡少少，上面啲卡片同字先睇得清
                 Color.white.opacity(0.30)
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
     }
+    private func baseColor(_ cfg: PageBackground) -> Color {
+        switch cfg.mode {
+        case 2: return Color(hex: cfg.colorHex)
+        case 3: return colorScheme == .dark ? Color(hex: "#121826") : Color(hex: "#F3F5FB")
+        default: return Color(hex: store.data.settings.backgroundHex)
+        }
+    }
+}
+// v1-288 主頁背景共用（保留舊名，其他頁未改都照用得）
+struct HomeBackground288: View {
+    var body: some View { PageBackgroundView(page: .home) }
 }
 extension View {
     /// v1-288 List底透明露出主頁背景,行卡半透明。

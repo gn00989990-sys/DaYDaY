@@ -2,15 +2,21 @@ import SwiftUI
 
 struct MoneyView: View {
     @EnvironmentObject var store: Store
-    /// v1-125/126: red 「儲存並返主頁」 switches back to the home tab.
-    /// DaYDaYApp owns selectedTab and passes this closure; nil = stay here.
+    /// v1-125/126: red 「儲存並返主頁」返主頁。
+    /// v1-289 底欄刪咗:有closure就叫closure,冇就dismiss返月曆。
     var onSaveHome: (() -> Void)? = nil
     @State private var tab = 0
     @State private var month: Date = Date().dayStart
     private let tabLabels = ["🧮 記數", "🛒 購物清單", "💸 每月開支", "💼 人工·OT"]
     var body: some View {
-        NavigationStack {
-            VStack {
+        // v1-289 背景層放喺最底跟主頁(v1-288淨係加homeList288
+        // 喺VStack,冇背景層所以實機冇效);四版List各自pageList289
+        // 透明+卡半透明。底欄刪咗之後記數只係由月曆push入嚟,
+        // 唔再自己包NavigationStack(巢狀stack會冇返回掣/雙導航欄),
+        // 用返月曆外層stack,㩒返回就返月曆。
+            ZStack {
+                PageBackgroundView(page: .money)
+                VStack {
                 // Large UI scale: 2x2 tab grid so labels stay readable (v1-126).
                 if store.data.settings.uiScale >= 1.5 {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -19,7 +25,7 @@ struct MoneyView: View {
                                 .font(.headline)
                                 .frame(maxWidth: .infinity, minHeight: 48)
                                 .background(tab == i ? Color(hex: store.data.settings.themeHex)
-                                                     : Color(.secondarySystemBackground))
+                                                     : Color(.secondarySystemBackground).opacity(0.65))
                                 .foregroundColor(tab == i ? .white : .primary)
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
@@ -42,11 +48,12 @@ struct MoneyView: View {
                 case 2: FixedTab(month: month)
                 default: PayTab(month: month)
                 }
+                }
             }
             .navigationTitle(store.t("money"))
-            // v1-288 記數背景跟主頁:底透明露出背景圖,卡片半透明
-            .homeList288()
-        }
+            .navigationBarTitleDisplayMode(.inline)
+            // v1-289 導航欄底透明,背景圖透到上頂
+            .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 
@@ -73,6 +80,7 @@ struct OverviewCard: View {
 
 struct ExpenseTab: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss289
     let month: Date
     var onSaveHome: (() -> Void)? = nil
     @State private var saveError = ""
@@ -99,7 +107,7 @@ struct ExpenseTab: View {
                     ForEach(visibleCategories, id: \.self) { c in
                         Text(c).font(.caption).padding(6)
                             .frame(maxWidth: .infinity)
-                            .background(category == c ? Color(hex: store.data.settings.themeHex) : Color(.secondarySystemBackground))
+                            .background(category == c ? Color(hex: store.data.settings.themeHex) : Color(.secondarySystemBackground).opacity(0.65))
                             .foregroundColor(category == c ? .white : .primary)
                             .clipShape(RoundedRectangle(cornerRadius: 8))
                             .onTapGesture { category = c }
@@ -134,7 +142,11 @@ struct ExpenseTab: View {
                 Button {
                     // Only go home when the record actually saved;
                     // on failure stay on this page with a prompt (v1-125).
-                    if save() { onSaveHome?() }
+                    // v1-289 底欄刪咗,記數由月曆標籤條push入嚟,
+                    // 冇onSaveHome就dismiss返月曆頁
+                    if save() {
+                        if let onSaveHome { onSaveHome() } else { dismiss289() }
+                    }
                 } label: {
                     Text("✓ 儲存並返主頁").bold().frame(maxWidth: .infinity, minHeight: 48)
                 }
@@ -177,6 +189,7 @@ struct ExpenseTab: View {
                 }
             }
         }
+        .pageList289() // v1-289 記數版List透明+卡半透明,背景圖透出
         .sheet(item: $editing) { e in ExpenseEditView(expense: e) }
         .sheet(isPresented: $showCustomCat) {
             CustomCategoryEditView(cat: CustomCategory(scope: isIncome ? 1 : 0), isNew: true) { saved in
@@ -294,7 +307,7 @@ struct ExpenseTab: View {
         }
         .padding(12)
         .background(LinearGradient(colors: [Color(hex: store.data.settings.themeHex).opacity(0.18),
-                                            Color(.secondarySystemBackground)],
+                                            Color(.secondarySystemBackground).opacity(0.55)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
@@ -451,6 +464,8 @@ struct ExpenseEditView: View {
     }
     var body: some View {
         NavigationStack {
+            ZStack {
+                PageBackgroundView(page: .money)
             Form {
                 TextField("金額", text: $amountText).keyboardType(.decimalPad)
                 Picker("種類", selection: $expense.category) {
@@ -459,7 +474,10 @@ struct ExpenseEditView: View {
                 TextField("內容", text: $expense.note)
                 DatePicker("日期", selection: $expense.date, displayedComponents: .date)
             }
+            .pageList289()
+            }
             .navigationTitle("編輯紀錄")
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -521,6 +539,7 @@ struct ShoppingTab: View {
                 }
             }
         }
+        .pageList289() // v1-289 購物清單版List透明+卡半透明
     }
     private func toggle(_ item: ShoppingItem) {
         if let i = store.data.shopping.firstIndex(where: { $0.id == item.id }) {
@@ -593,6 +612,7 @@ struct FixedTab: View {
                 }
             }
         }
+        .pageList289() // v1-289 每月開支版List透明+卡半透明
     }
 }
 
@@ -641,6 +661,7 @@ struct PayTab: View {
                 } label: { Text("＋ 新增項目").bold().foregroundColor(.red) }
             }
         }
+        .pageList289() // v1-289 人工版List透明+卡半透明
     }
     private func moneyField(_ label: String, _ cents: Binding<Int>) -> some View {
         HStack {
@@ -672,6 +693,8 @@ struct CustomCategoryEditView: View {
     @State private var error = ""
     var body: some View {
         NavigationStack {
+            ZStack {
+                PageBackgroundView(page: .money)
             Form {
                 HStack {
                     Text(cat.emoji.isEmpty ? "📌" : cat.emoji)
@@ -695,7 +718,10 @@ struct CustomCategoryEditView: View {
                 }
                 if !error.isEmpty { Text(error).foregroundColor(.red).font(.caption) }
             }
+            .pageList289()
+            }
             .navigationTitle(isNew ? "＋ 自訂種類" : "編輯自訂種類")
+            .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

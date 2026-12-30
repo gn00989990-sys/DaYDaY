@@ -2,6 +2,20 @@ import Foundation
 import SwiftUI
 import UserNotifications
 
+/// v1-289 背景頁面（跟 Android 主頁/設定頁/記數/日記 + iOS 備忘）
+enum BgPage: String, CaseIterable {
+    case home, settings, money, diary, memo
+    var label: String {
+        switch self {
+        case .home: return "🖼️ 主頁背景"
+        case .settings: return "⚙️ 設定頁背景"
+        case .money: return "🧮 記數背景"
+        case .diary: return "📔 日記背景"
+        case .memo: return "📝 備忘背景"
+        }
+    }
+}
+
 @MainActor
 final class Store: ObservableObject {
     @Published var data: AppData {
@@ -16,6 +30,10 @@ final class Store: ObservableObject {
             data = AppData()
         }
         loading = false
+        // v1-289 冷啟動：隨機背景抽選（上載隨機優先過隨機主題）
+        applyRandomBackgroundOnOpen()
+        // v1-289 推薦後台：註冊自己碼+每日上報+查進度（離線唔扮成功）
+        Task { await ReferralService.syncOnOpen(store: self) }
     }
 
     private static var fileURL: URL {
@@ -55,6 +73,8 @@ final class Store: ObservableObject {
         // 以前一還原 backgroundImageName 變空,背景即刻冇咗。
         let keepBgName = data.settings.backgroundImageName
         let keepBgAlpha = data.settings.backgroundImageAlpha
+        let keepPageBgs = data.settings.pageBackgrounds
+        let keepShareAll = data.settings.bgShareAll
         if let converted = Self.convertAndroidBackup276(raw) {
             let empty286 = converted.events.isEmpty && converted.diary.isEmpty
                 && converted.expenses.isEmpty && converted.anniversaries.isEmpty
@@ -63,6 +83,10 @@ final class Store: ObservableObject {
             data = converted
             data.settings.backgroundImageName = keepBgName
             data.settings.backgroundImageAlpha = keepBgAlpha
+            if !keepPageBgs.isEmpty {
+                data.settings.pageBackgrounds = keepPageBgs
+                data.settings.bgShareAll = keepShareAll
+            }
             rescheduleAll()
             return true
         }
@@ -76,6 +100,11 @@ final class Store: ObservableObject {
         if decoded.settings.backgroundImageName.isEmpty {
             decoded.settings.backgroundImageName = keepBgName
             decoded.settings.backgroundImageAlpha = keepBgAlpha
+        }
+        // 舊備份冇逐頁背景（遷移得主頁一頁）唔好冚走本機逐頁設定
+        if decoded.settings.pageBackgrounds.count <= 1 && keepPageBgs.count > 1 {
+            decoded.settings.pageBackgrounds = keepPageBgs
+            decoded.settings.bgShareAll = keepShareAll
         }
         data = decoded
         rescheduleAll()
@@ -428,12 +457,97 @@ final class Store: ObservableObject {
             }
         }
     }
-    var backgroundImageURL: URL? {
-        let n = data.settings.backgroundImageName
-        guard !n.isEmpty else { return nil }
-        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent(n)
+    var backgroundImageURL: URL? { backgroundImageURL(for: .home) }
+
+    // MARK: - v1-289 逐頁背景 API（俾 Calendar/Money/Diary/Memo 用）
+    // 用法：ZStack { PageBackgroundView(page: .money); 內容 }
+    // 或者自己攞：store.backgroundConfig(for: .money)（已解析共用/跟隨）、
+    // store.backgroundImageURL(for: .money)、store.backgroundSolidHex(for: .money)
+    /// 該頁自己嘅原始設定（未解析跟隨）
+    func ownBackgroundConfig(for page: BgPage) -> PageBackground {
+        if let cfg = data.settings.pageBackgrounds[page.rawValue] { return cfg }
+        var cfg = PageBackground()
+        if page == .home {
+            cfg.followHome = false
+            cfg.colorHex = data.settings.backgroundHex
+            let n = data.settings.backgroundImageName
+            if !n.isEmpty { cfg.mode = 1; cfg.imageName = n; cfg.pool = [n] }
+        }
+        return cfg
     }
+    /// 該頁實際用嘅背景：共用全部開、或該頁跟隨主頁，就用主頁嗰份
+    func backgroundConfig(for page: BgPage) -> PageBackground {
+        if page != .home
+            && (data.settings.bgShareAll || ownBackgroundConfig(for: page).followHome) {
+            return ownBackgroundConfig(for: .home)
+        }
+        return ownBackgroundConfig(for: page)
+    }
+    func backgroundImageURL(for page: BgPage) -> URL? {
+        let cfg = backgroundConfig(for: page)
+        guard cfg.mode == 1, !cfg.imageName.isEmpty else { return nil }
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(cfg.imageName)
+    }
+    /// 純色模式先有值；預設/上載/跟系統回 nil
+    func backgroundSolidHex(for page: BgPage) -> String? {
+        let cfg = backgroundConfig(for: page)
+        return cfg.mode == 2 ? cfg.colorHex : nil
+    }
+    /// 改該頁背景；主頁同步返舊欄位（backgroundHex/backgroundImageName）
+    /// 俾舊版/舊備份照讀到。非主頁改嘢自動取消跟隨主頁。
+    func updateBackground(for page: BgPage, keepFollow: Bool = false,
+                          _ mutate: (inout PageBackground) -> Void) {
+        var cfg = ownBackgroundConfig(for: page)
+        mutate(&cfg)
+        if page != .home && !keepFollow { cfg.followHome = false }
+        cfg.pool = Array(cfg.pool.prefix(12))
+        data.settings.pageBackgrounds[page.rawValue] = cfg
+        if page == .home {
+            data.settings.backgroundImageName = cfg.mode == 1 ? cfg.imageName : data.settings.backgroundImageName
+            if cfg.mode == 2 { data.settings.backgroundHex = cfg.colorHex }
+        }
+    }
+    func setBgFollowHome(_ page: BgPage, _ follow: Bool) {
+        var cfg = ownBackgroundConfig(for: page)
+        cfg.followHome = follow
+        data.settings.pageBackgrounds[page.rawValue] = cfg
+    }
+    /// 冷啟動隨機（跟 Android applyRandomOnOpen）：每頁隨機上載優先，
+    /// 主頁抽到上載就唔再行隨機主題背景；隨機主題=預設純色+現用上載相。
+    func applyRandomBackgroundOnOpen() {
+        var homeUploadRandom = false
+        for page in BgPage.allCases {
+            let cfg = ownBackgroundConfig(for: page)
+            guard cfg.randomUpload, !cfg.pool.isEmpty else { continue }
+            var pick = cfg.pool.randomElement() ?? cfg.imageName
+            if cfg.pool.count > 1 {
+                while pick == cfg.imageName {
+                    pick = cfg.pool.randomElement() ?? pick
+                }
+            }
+            updateBackground(for: page, keepFollow: true) { $0.mode = 1; $0.imageName = pick }
+            if page == .home { homeUploadRandom = true }
+        }
+        if !homeUploadRandom && data.settings.bgRandomTheme {
+            let solids = ["#F3F5FB", "#FFFFFF", "#FDECEF", "#E6F4EA", "#FFF6DB",
+                          "#EFE7FB", "#FFF0E0", "#232B3D", "#17352B", "#2B2140"]
+            let home = ownBackgroundConfig(for: .home)
+            let hasImg = !home.imageName.isEmpty
+            let pick = Int.random(in: 0..<(solids.count + (hasImg ? 1 : 0)))
+            if hasImg && pick == solids.count {
+                updateBackground(for: .home) { $0.mode = 1 }
+            } else {
+                updateBackground(for: .home) { $0.mode = 2; $0.colorHex = solids[pick] }
+            }
+        }
+    }
+
+    // MARK: - v1-289 推薦推導（跟 Android referralAdsRemoved）
+    var referralAdsRemoved: Bool { data.settings.referralQualified >= 10 }
+    var referralHalfPriceEligible: Bool { data.settings.referralQualified >= 5 }
+    /// 付費或推薦夠10位先算永久免廣告（測試模式唔計入）
+    var adsRemovedEffective: Bool { data.settings.adsRemoved || referralAdsRemoved }
 
     // MARK: Anniversaries (v1-126 sync)
     func anniversaries(on date: Date) -> [Anniversary] {
