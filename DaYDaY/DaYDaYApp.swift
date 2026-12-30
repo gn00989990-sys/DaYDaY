@@ -96,16 +96,14 @@ struct ContentView: View {
             MemoView()
                 .tabItem { Label(store.t("memo"), systemImage: "list.bullet") }
                 .tag(1)
+            // v1-287 記數補返清楚圖標(banknote,同其他格一樣有圖有字)
             MoneyView(onSaveHome: { selectedTab = 0 })
-                .tabItem { Label(store.t("money"), systemImage: "calculator") }
+                .tabItem { Label(store.t("money"), systemImage: "banknote") }
                 .tag(2)
-            TownView()
-                .tabItem { Label("城鎮", systemImage: "building.2") }
-                .tag(3)
-            WeatherView()
-                .tabItem { Label(store.t("weather"), systemImage: "cloud.sun") }
-                .tag(4)
-            // v1-286 設定底欄格刪走:改左上角🧰工具箱入設定,唔兩處重覆
+            // v1-287 底欄城鎮格刪走:城鎮跟Android入口,月曆縮變年曆,
+            // 年曆再縮動畫入城鎮(CalendarView pinch)。
+            // v1-287 底欄天氣格刪走:天氣搬去月曆頂部年月左邊,
+            // 唔兩處重覆。設定照舊左上角🧰工具箱入。
         }
     }
 

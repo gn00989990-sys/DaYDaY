@@ -5,6 +5,8 @@ import SwiftUI
 // 先驗證比例同效能。技能/裝備/商店/公會係第3-5步,未做。
 // 素材用返Android城鎮地圖/勇者/野怪原圖,唔用code畫扮畫風。
 struct TownView: View {
+    // v1-287 由年曆再縮入嚟;放大手勢/返回掣返年曆
+    var onExit287: () -> Void = {}
     private struct Hero286: Identifiable {
         let id: Int
         var x: Double; var y: Double
@@ -29,15 +31,11 @@ struct TownView: View {
     private let timer286 = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 6) {
-                HStack {
-                    Text("🏰 城鎮").font(.headline)
-                    Spacer()
-                    Text("擊殺 \(kills286)").font(.subheadline).foregroundColor(.secondary)
-                }
-                .padding(.horizontal)
-                GeometryReader { geo in
+        // v1-287 地圖填滿廣告位以上成版,唔再正方形+下面黑晒;
+        // 說明字刪走,擊殺數放右上角細膠囊,最底留廣告橫額位
+        // (暫時留位,唔接真AdMob,正式上架先連廣告)。
+        VStack(spacing: 0) {
+            GeometryReader { geo in
                     let w = geo.size.width
                     let h = geo.size.height
                     ZStack {
@@ -65,18 +63,39 @@ struct TownView: View {
                             }
                             .position(x: CGFloat(hero.x) * w, y: CGFloat(hero.y) * h)
                         }
+                        // 左上返回年曆,右上擊殺數,都係細膠囊唔阻地圖
+                        VStack {
+                            HStack {
+                                Button { onExit287() } label: {
+                                    Text("‹ 年曆").font(.caption.bold())
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
+                                Spacer()
+                                Text("擊殺 \(kills286)").font(.caption.bold())
+                                    .padding(.horizontal, 10).padding(.vertical, 5)
+                                    .background(Color.black.opacity(0.35))
+                                    .foregroundColor(.white).clipShape(Capsule())
+                            }
+                            Spacer()
+                        }
+                        .padding(8)
                     }
                 }
-                .aspectRatio(1, contentMode: .fit)
-                Text("勇者自動搵野怪追打，野怪打死即刷新。技能／裝備／商店／公會之後分步加入。")
-                    .font(.caption).foregroundColor(.secondary)
-                    .padding(.horizontal)
-                Spacer(minLength: 0)
+            // 最底廣告橫額位(留位,未接真廣告)
+            ZStack {
+                Color.black.opacity(0.25)
+                Text("廣告").font(.caption2).foregroundColor(.secondary)
             }
-            .navigationBarHidden(true)
-            .onAppear { if mons.isEmpty { respawn286() } }
-            .onReceive(timer286) { _ in tick286() }
+            .frame(height: 50)
         }
+        .background(Color.black)
+        .gesture(MagnificationGesture().onEnded { v in
+            if v > 1.25 { onExit287() } // 放大返出年曆
+        })
+        .onAppear { if mons.isEmpty { respawn286() } }
+        .onReceive(timer286) { _ in tick286() }
     }
 
     private func hpBar286(frac: Double, color: Color) -> some View {

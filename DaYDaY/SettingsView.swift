@@ -41,44 +41,38 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
+            // v1-287 設定子頁:主頁淨列項目+箭咀,撳先入去,好似Android。
+            // 原本所有設定分入子頁,一個都唔漏(逐項對:工具箱/支持,
+            // 排班/鬧鐘,背景/主題,頁面,備份/雲端,意見,關於)。
             List {
-                toolboxHeader
-                shiftSection
-                shiftAlarmSection
-                backgroundSection
-                themeSection
-                pageSection
-                supportSection
-                Section("備份 / 還原") {
-                    Button("匯出備份 JSON") { makeExport() }
-                    if let url = exportURL {
-                        ShareLink(item: url) { Text("分享備份檔") }
-                    }
-                    Button("匯入備份 JSON") { importing = true }
-                }
-                Section("☁️ 雲端同步") {
-                    ForEach(CloudProvider.allCases, id: \.rawValue) { provider in
-                        cloudRow(provider)
-                    }
-                    Text("備份檔 dayday-backup.json，同 Android 互通。雲端未真機驗證，重要資料請同時保留本機備份。")
-                        .font(.caption).foregroundColor(.secondary)
-                }
-                Section("💬 意見收集") {
-                    Picker("類別", selection: $feedbackCategory) {
-                        ForEach(["功能建議", "問題回報", "介面意見", "其他"], id: \.self) { Text($0).tag($0) }
-                    }
-                    TextField("寫低你嘅意見", text: $feedbackText, axis: .vertical).lineLimit(3...6)
-                    TextField("聯絡方法（選填）", text: $feedbackContact)
-                    Button(sending ? "傳送中…" : "📤 直接傳送意見") { Task { await sendFeedback() } }
-                        .disabled(sending || feedbackText.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-                Section("關於") {
-                    Text("DaYDaY 班表月曆 iOS")
-                    Text("現在使用版本 1.286（對齊 Android v1-286）").foregroundColor(.secondary)
-                    if store.data.settings.testModeFree {
-                        Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
-                    }
-                }
+                NavigationLink {
+                    List { toolboxHeader; supportSection }
+                        .navigationTitle("🧰 工具箱")
+                } label: { Text("🧰 工具箱") }
+                NavigationLink {
+                    List { shiftSection; shiftAlarmSection }
+                        .navigationTitle("🗓️ 排班設定")
+                } label: { Text("🗓️ 排班設定") }
+                NavigationLink {
+                    List { backgroundSection; themeSection }
+                        .navigationTitle("🖼️ 背景與主題")
+                } label: { Text("🖼️ 背景與主題") }
+                NavigationLink {
+                    List { pageSection }
+                        .navigationTitle("🎨 頁面設定")
+                } label: { Text("🎨 頁面設定") }
+                NavigationLink {
+                    List { backupSection287; cloudSection287 }
+                        .navigationTitle("☁️ 雲端同步")
+                } label: { Text("☁️ 雲端同步") }
+                NavigationLink {
+                    List { feedbackSection287 }
+                        .navigationTitle("💬 意見收集")
+                } label: { Text("💬 意見收集") }
+                NavigationLink {
+                    List { aboutSection287 }
+                        .navigationTitle("關於")
+                } label: { Text("關於") }
             }
             .navigationTitle("🧰 \(store.t("settings"))")
             .onAppear {
@@ -113,6 +107,45 @@ struct SettingsView: View {
     }
 
 
+    private var backupSection287: some View {
+        Section("備份 / 還原") {
+            Button("匯出備份 JSON") { makeExport() }
+            if let url = exportURL {
+                ShareLink(item: url) { Text("分享備份檔") }
+            }
+            Button("匯入備份 JSON") { importing = true }
+        }
+    }
+    private var cloudSection287: some View {
+        Section("☁️ 雲端同步") {
+            ForEach(CloudProvider.allCases, id: \.rawValue) { provider in
+                cloudRow(provider)
+            }
+            Text("備份檔 dayday-backup.json，同 Android 互通。重要資料請同時保留本機備份。")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+    private var feedbackSection287: some View {
+        Section("💬 意見收集") {
+            Picker("類別", selection: $feedbackCategory) {
+                ForEach(["功能建議", "問題回報", "介面意見", "其他"], id: \.self) { Text($0).tag($0) }
+            }
+            TextField("寫低你嘅意見", text: $feedbackText, axis: .vertical).lineLimit(3...6)
+            TextField("聯絡方法（選填）", text: $feedbackContact)
+            Button(sending ? "傳送中…" : "📤 直接傳送意見") { Task { await sendFeedback() } }
+                .disabled(sending || feedbackText.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+    }
+    private var aboutSection287: some View {
+        Section("關於") {
+            Text("DaYDaY 班表月曆 iOS")
+            Text("現在使用版本 1.287（對齊 Android v1-287）").foregroundColor(.secondary)
+            if store.data.settings.testModeFree {
+                Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
     @ViewBuilder private func cloudRow(_ provider: CloudProvider) -> some View {
         let connected = CloudSync.shared.isConnected(provider)
         VStack(alignment: .leading, spacing: 8) {
@@ -121,10 +154,12 @@ struct SettingsView: View {
                 Spacer()
                 Text(connected ? "已連接" : "未連接").foregroundColor(.secondary)
             }
-            HStack {
+            HStack(spacing: 14) {
                 if connected {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
                     Button("下載還原") { cloudAction {
+                        // v1-287 還原前守衛token+寫即時狀態,還原後驗證
+                        CloudSync.shared.beginRestoreGuard287(provider)
                         // v1-286 還原前先留本機備份檔,還原錯都救得返;
                         // 唔叫用戶刪app/清資料
                         if let local = store.exportData() {
@@ -136,9 +171,14 @@ struct SettingsView: View {
                             try? local.write(to: url, options: .atomic)
                         }
                         let raw = try await CloudSync.shared.downloadBackup(from: provider)
-                        return store.importData(raw)
-                            ? "已由 \(provider.displayName) 還原"
-                            : "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
+                        let ok287 = store.importData(raw)
+                        let still287 = CloudSync.shared.endRestoreGuard287(provider)
+                        if ok287 {
+                            return still287
+                                ? "已由 \(provider.displayName) 還原，連接保留"
+                                : "已還原，但連接冇咗，請重新連接（狀態見下面）"
+                        }
+                        return "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
                     } }
                     // v1-285 登入過期唔使中斷再連:直接重新連接,狀態唔彈走
                     Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
@@ -147,7 +187,9 @@ struct SettingsView: View {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
                 }
             }.disabled(cloudBusy)
-            // v1-286 顯示最近雲端錯誤俾查證據(唔含token)
+            // v1-287 即時狀態+錯誤碼,影相查邊步斷(唔含token)
+            Text("狀態：\(CloudSync.shared.status287(provider))")
+                .font(.caption2).foregroundColor(.secondary)
             if !CloudSync.shared.lastError286(provider).isEmpty {
                 Text("最近錯誤：\(CloudSync.shared.lastError286(provider))")
                     .font(.caption2).foregroundColor(.red)
@@ -170,7 +212,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.286").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.287").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -186,7 +228,9 @@ struct SettingsView: View {
     // MARK: - Shift settings
     private var shiftSection: some View {
         Section("🗓️ 排班設定") {
-            Toggle("排班顯示", isOn: $store.data.settings.shiftEnabled)
+            // v1-287 「排班顯示」開關+顯示模式收去排班設定頁最底,
+            // 頂部唔再顯示;新用戶預設第1種(Models預設1),
+            // 舊用戶保留原本選擇,更新唔重置。
             if store.data.settings.shiftEnabled {
                 DatePicker("循環開始日期", selection: $store.data.settings.shiftStart,
                            displayedComponents: .date)
@@ -217,18 +261,6 @@ struct SettingsView: View {
                 }
                 Text("改顯示名最多 2 字，清空即回復原名；預設班次唔可以刪除。未用嘅預設班次唔會顯示。")
                     .font(.caption).foregroundColor(.secondary)
-                Picker("👁️ 顯示模式", selection: $store.data.settings.shiftDisplayMode) {
-                    Text("第一種：圓圈圈住頭一個字").tag(1)
-                    Text(modeLabel(2, "第二種：成格班次色＋頭一個字")).tag(2)
-                    Text(modeLabel(3, "第三種：成格班次色，冇字")).tag(3)
-                    Text("第四種：純排班（大字填滿）").tag(4)
-                }
-                .onChange(of: store.data.settings.shiftDisplayMode) { mode in
-                    if (mode == 2 || mode == 3) && !store.data.settings.testModeFree {
-                        store.data.settings.shiftDisplayMode = 1
-                        message = "🔒 第二／三種顯示模式暫時未開放"
-                    }
-                }
                 VStack(alignment: .leading) {
                     HStack {
                         Text("排班透明度")
@@ -240,6 +272,20 @@ struct SettingsView: View {
                     Slider(value: percentBinding(\.shiftAlpha), in: 1...100, step: 1)
                 }
                 NavigationLink("📌 單獨排班（自訂班次）") { CustomShiftView() }
+            }
+            // 最底:排班顯示開關+顯示模式揀選
+            Toggle("排班顯示", isOn: $store.data.settings.shiftEnabled)
+            Picker("👁️ 顯示模式", selection: $store.data.settings.shiftDisplayMode) {
+                Text("第一種：圓圈圈住頭一個字").tag(1)
+                Text(modeLabel(2, "第二種：成格班次色＋頭一個字")).tag(2)
+                Text(modeLabel(3, "第三種：成格班次色，冇字")).tag(3)
+                Text("第四種：純排班（大字填滿）").tag(4)
+            }
+            .onChange(of: store.data.settings.shiftDisplayMode) { mode in
+                if (mode == 2 || mode == 3) && !store.data.settings.testModeFree {
+                    store.data.settings.shiftDisplayMode = 1
+                    message = "🔒 第二／三種顯示模式暫時未開放"
+                }
             }
         }
     }
@@ -642,7 +688,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.126",
+            "app_version": "iOS 1.287",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)

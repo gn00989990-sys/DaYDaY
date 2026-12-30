@@ -63,6 +63,8 @@ struct CalendarView: View {
     @State private var showSettings286 = false // v1-286 左上角工具箱入設定
     @State private var showVoice = false
     @State private var shareItem: ShareItem? = nil
+    @State private var showWeather287 = false // v1-287 天氣搬頂部
+    @State private var showTown287 = false // v1-287 年曆再縮入城鎮
 
     private var settings: AppSettings { store.data.settings }
     private var ink: Color {
@@ -70,6 +72,15 @@ struct CalendarView: View {
     }
     private func fs(_ n: CGFloat) -> CGFloat {
         n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
+    }
+    // v1-287 月曆全部掣同一半透明底色膠囊,突顯少少唔搶背景圖,
+    // 用自己背景相都睇得到(工具箱/天氣/今月/語音/搜索/分享同一隻色)
+    private func capsule287<V: View>(_ content: V) -> some View {
+        content
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(Color(hex: settings.softHex).opacity(0.72))
+            .foregroundColor(ink)
+            .clipShape(Capsule())
     }
     private func gridDays(for monthDate: Date) -> [Date] {
         let cal = Calendar.hk
@@ -153,6 +164,16 @@ struct CalendarView: View {
                 .allowsHitTesting(false)
             }
             .navigationBarHidden(true)
+            // v1-287 年曆再縮:城鎮全版動畫入嚟,放大/返回掣返年曆
+            .overlay {
+                if showTown287 {
+                    TownView(onExit287: {
+                        withAnimation(.easeInOut(duration: 0.35)) { showTown287 = false }
+                    })
+                    .transition(.scale(scale: 0.82).combined(with: .opacity))
+                    .zIndex(10)
+                }
+            }
             .gesture(pinchGesture)
             .onAppear {
                 if !didInitMode {
@@ -170,6 +191,9 @@ struct CalendarView: View {
             .sheet(isPresented: $showVoice) { VoiceAddView() }
             .sheet(isPresented: $showSettings286) {
                 SettingsView().environmentObject(store)
+            }
+            .sheet(isPresented: $showWeather287) {
+                WeatherView().environmentObject(store)
             }
             .sheet(item: $shareItem) { item in ShareSheet(items: [item.image]) }
         }
@@ -207,32 +231,55 @@ struct CalendarView: View {
             case .month:
                 year = Calendar.hk.component(.year, from: month)
                 mode = .year
-            case .year: break
+            case .year:
+                // v1-287 年曆再縮細:動畫入城鎮(跟Android入口)
+                showTown287 = true
             }
         }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            // v1-286 跟APK:🧰工具箱左上角入設定
-            Button { showSettings286 = true } label: { Text("🧰") }
+        // v1-287:左上角工具箱+天氣並排(天氣喺年月左邊),
+        // 年月畫面置中(連左右箭),右邊今月照留,三邊唔撞唔穿。
+        // 全部掣同一半透明底色膠囊。
+        ZStack {
+            HStack(spacing: 6) {
+                Button { showSettings286 = true } label: {
+                    capsule287(Text("🧰").font(.system(size: fs(15))))
+                }
                 .accessibilityLabel(store.t("settings"))
-            Button { step(-1) } label: { Image(systemName: "chevron.left") }
-            Text(title).font(.system(size: fs(20), weight: .bold)).foregroundColor(ink)
-            Spacer()
-            // v1-286 搜索/語音/分享搬去本月事務標題列右邊,跟APK位置
-            if mode != .today && mode != .month {
-                Button("↩") { goCurrent() }.font(.caption)
-            }
-            Menu(mode.label) {
-                ForEach(HomeMode.allCases, id: \.self) { m in
-                    Button(m.label) { withAnimation { mode = m } }
+                Button { showWeather287 = true } label: {
+                    capsule287(Text("🌤️").font(.system(size: fs(15))))
+                }
+                .accessibilityLabel(store.t("weather"))
+                Spacer(minLength: 0)
+                if mode != .today && mode != .month {
+                    Button { goCurrent() } label: {
+                        capsule287(Text("↩").font(.caption.bold()))
+                    }
+                }
+                Menu {
+                    ForEach(HomeMode.allCases, id: \.self) { m in
+                        Button(m.label) { withAnimation { mode = m } }
+                    }
+                } label: {
+                    capsule287(Text(mode.label).font(.subheadline.bold()))
                 }
             }
-            .font(.subheadline.bold())
-            Button { step(1) } label: { Image(systemName: "chevron.right") }
+            HStack(spacing: 4) {
+                Button { step(-1) } label: {
+                    capsule287(Image(systemName: "chevron.left")
+                        .font(.system(size: fs(13), weight: .bold)))
+                }
+                Text(title).font(.system(size: fs(20), weight: .bold))
+                    .foregroundColor(ink).lineLimit(1).fixedSize()
+                Button { step(1) } label: {
+                    capsule287(Image(systemName: "chevron.right")
+                        .font(.system(size: fs(13), weight: .bold)))
+                }
+            }
         }
-        .padding(.horizontal)
+        .padding(.horizontal, 8)
     }
     private func step(_ n: Int) {
         // v1-285 換頁有滑動效果(月份最明顯,其他模式跟方向淡入)
@@ -253,34 +300,44 @@ struct CalendarView: View {
     }
 
     private var legendRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                if settings.shiftEnabled {
-                    ForEach(store.allShiftNames, id: \.self) { name in
-                        Text(store.shiftLabel(name))
-                            .font(.system(size: fs(12), weight: .bold))
-                            .padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(store.shiftColor(name).opacity(highlightShift == name ? 1 : 0.25))
-                            .foregroundColor(highlightShift == name ? store.textColor(on: store.shiftColor(name)) : ink)
-                            .clipShape(Capsule())
-                            .onTapGesture { highlightShift = (highlightShift == name ? nil : name) }
-                    }
-                    Menu("排班顯示") {
-                        ForEach(1...4, id: \.self) { m in
-                            Button((settings.shiftDisplayMode == m ? "✓ " : "")
-                                   + ["", "1 圓圈首字", "2 全格＋字", "3 全格無字", "4 純排班大字"][m]) {
-                                store.data.settings.shiftDisplayMode = m
-                            }
+        // v1-287:A/P/N/O標籤左邊可左右滑,記數/日記/紀念日右邊固定,
+        // 成條有底色,啲掣唔自動走位穿出去,紀念日唔俾切走。
+        // 「排班顯示」收咗入排班設定頁最底,頂部唔再顯示。
+        HStack(spacing: 6) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    if settings.shiftEnabled {
+                        ForEach(store.allShiftNames, id: \.self) { name in
+                            Text(store.shiftLabel(name))
+                                .font(.system(size: fs(12), weight: .bold))
+                                .padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(store.shiftColor(name).opacity(highlightShift == name ? 1 : 0.25))
+                                .foregroundColor(highlightShift == name ? store.textColor(on: store.shiftColor(name)) : ink)
+                                .clipShape(Capsule())
+                                .onTapGesture { highlightShift = (highlightShift == name ? nil : name) }
                         }
                     }
-                    .font(.system(size: fs(12), weight: .bold))
                 }
-                NavigationLink { MoneyView() } label: { Text("🧮 \(store.t("money"))").font(.system(size: fs(12), weight: .bold)) }
-                NavigationLink { DiaryView(date: Date().dayStart) } label: { Text("📓 \(store.t("diary"))").font(.system(size: fs(12), weight: .bold)) }
-                NavigationLink { AnniversaryListView() } label: { Text("🎂 \(store.t("anniversary"))").font(.system(size: fs(12), weight: .bold)) }
+                .padding(.leading, 4)
             }
-            .padding(.horizontal)
+            .frame(maxWidth: .infinity)
+            HStack(spacing: 4) {
+                NavigationLink { MoneyView() } label: {
+                    capsule287(Text("🧮 \(store.t("money"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
+                }
+                NavigationLink { DiaryView(date: Date().dayStart) } label: {
+                    capsule287(Text("📓 \(store.t("diary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
+                }
+                NavigationLink { AnniversaryListView() } label: {
+                    capsule287(Text("🎂 \(store.t("anniversary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
+                }
+            }
+            .fixedSize()
         }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .background(Color(hex: settings.softHex).opacity(0.45))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 8)
     }
 
     private var weekdayHeader: some View {
@@ -439,19 +496,21 @@ struct CalendarView: View {
                 Text("📋 \(store.t("monthAffairs"))").font(.headline).foregroundColor(ink)
                 Spacer()
                 // v1-286 跟APK本月事務標題列:左至右語音/搜索/分享
-                Button { showVoice = true } label: { Text("🗣️") }
-                    .accessibilityLabel(store.t("voice"))
-                Button { showSearch = true } label: { Text("🔍") }
-                    .accessibilityLabel(store.t("search"))
+                // v1-287 三個同一半透明底色膠囊,自己背景都睇得到
+                Button { showVoice = true } label: {
+                    capsule287(Text("🗣️").font(.system(size: fs(14))))
+                }
+                .accessibilityLabel(store.t("voice"))
+                Button { showSearch = true } label: {
+                    capsule287(Text("🔍").font(.system(size: fs(14))))
+                }
+                .accessibilityLabel(store.t("search"))
                 Button {
                     if let img = renderShareImage(RosterShareCard(month: month).environmentObject(store)) {
                         shareItem = ShareItem(image: img)
                     }
                 } label: {
-                    Text("分享").font(.subheadline.bold())
-                        .padding(.horizontal, 14).padding(.vertical, 5)
-                        .background(Color.accentColor).foregroundColor(.white)
-                        .clipShape(Capsule())
+                    capsule287(Text("分享").font(.subheadline.bold()))
                 }
                 .accessibilityLabel("分享更表")
             }

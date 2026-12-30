@@ -98,6 +98,44 @@ final class CloudSync {
         UserDefaults.standard.set(String(msg.prefix(160)),
             forKey: "dayday.cloud.lastError286.\(provider.rawValue)")
     }
+    // v1-287 即時狀態(設定頁雲端同步下面顯示,影相查邊步斷;
+    // 只寫步驟/HTTP碼/錯誤碼,唔寫token內容)
+    func status287(_ provider: CloudProvider) -> String {
+        UserDefaults.standard.string(
+            forKey: "dayday.cloud.status287.\(provider.rawValue)") ?? "未有記錄"
+    }
+    func noteStatus287(_ provider: CloudProvider, _ msg: String) {
+        let t = DateFormatter()
+        t.dateFormat = "HH:mm:ss"
+        UserDefaults.standard.set("\(t.string(from: Date())) \(msg)",
+            forKey: "dayday.cloud.status287.\(provider.rawValue)")
+    }
+    // v1-287 還原守衛:還原前將token留喺記憶體,還原後驗證
+    // Keychain仲有冇token;冇咗就寫返入去,唔俾還原食走連接。
+    // (查過importData本身冇掂Keychain,呢個係保險,唔係證實根源)
+    private var restoreGuard287: [String: Token] = [:]
+    func beginRestoreGuard287(_ provider: CloudProvider) {
+        if let token = load(provider) {
+            restoreGuard287[provider.rawValue] = token
+            noteStatus287(provider, "還原前:已連接,token存在")
+        } else {
+            noteStatus287(provider, "還原前:搵唔到token(未連接)")
+        }
+    }
+    func endRestoreGuard287(_ provider: CloudProvider) -> Bool {
+        defer { restoreGuard287[provider.rawValue] = nil }
+        if load(provider) != nil {
+            noteStatus287(provider, "還原後:已連接,token保留")
+            return true
+        }
+        if let token = restoreGuard287[provider.rawValue],
+           (try? save(token, for: provider)) != nil, load(provider) != nil {
+            noteStatus287(provider, "還原後:token曾消失,已寫返,已連接")
+            return true
+        }
+        noteStatus287(provider, "還原後:token冇咗,變未連接")
+        return false
+    }
 
     /// Interactive OAuth connect (system browser sheet + PKCE).
     func connect(_ provider: CloudProvider) async throws {
@@ -126,6 +164,7 @@ final class CloudSync {
             token.refreshToken = load(provider)?.refreshToken
         }
         try save(token, for: provider)
+        noteStatus287(provider, "連接成功,refreshToken=\(token.refreshToken == nil ? "無" : "有")")
         // v1-286 寫完即讀返驗證:讀唔返就明報,唔扮已連接
         guard load(provider) != nil else {
             noteError286(provider, "keychain readback failed")
@@ -160,7 +199,10 @@ final class CloudSync {
     func downloadBackup(from provider: CloudProvider) async throws -> Data {
         // v1-286 同上載:下載唔自動彈Google登入,refresh唔到就報
         // 登入已過期,token保留,用戶撳重新連接先登入。
+        // v1-287 每步寫即時狀態,唔再靠估邊步斷。
+        noteStatus287(provider, "下載開始:連接=\(isConnected(provider) ? "已連接" : "未連接")")
         let access = try await validAccessToken(provider)
+        noteStatus287(provider, "下載:access token可用,搵備份檔")
         var found: [Data] = []
         var access285 = access
         var retried285 = false
@@ -192,7 +234,11 @@ final class CloudSync {
                 continue // v1-277 第一份出錯試第二份,兩份都錯先報
             }
         }
-        guard !found.isEmpty else { throw CloudSyncError.backupNotFound(provider) }
+        guard !found.isEmpty else {
+            noteStatus287(provider, "下載失敗:搵唔到備份檔(404)")
+            throw CloudSyncError.backupNotFound(provider)
+        }
+        noteStatus287(provider, "下載成功:\(found.count)份備份,揀最新還原")
         func exportedAt(_ d: Data) -> Double {
             guard let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any]
             else { return 0 }
@@ -337,9 +383,11 @@ final class CloudSync {
             ], existingRefreshToken: refresh)
             try save(renewed, for: provider)
             noteError286(provider, "")
+            noteStatus287(provider, "refresh成功,新access可用")
             return renewed.accessToken
         } catch {
             noteError286(provider, "refresh: \(error.localizedDescription)")
+            noteStatus287(provider, "refresh失敗:\(error.localizedDescription)")
             throw CloudSyncError.needsReconnect(provider)
         }
     }
@@ -348,10 +396,13 @@ final class CloudSync {
             // v1-286 有data但解唔到唔好報未連接誤導:報登入已過期
             if Keychain.load(account: provider.rawValue) != nil {
                 noteError286(provider, "token decode failed")
+                noteStatus287(provider, "失敗:Keychain有data但解唔到token")
                 throw CloudSyncError.needsReconnect(provider)
             }
+            noteStatus287(provider, "失敗:Keychain冇token,未連接")
             throw CloudSyncError.notConnected(provider)
         }
+        noteStatus287(provider, "token存在,refresh=\(token.refreshToken == nil ? "無" : "有"),過期剩\(Int(token.expiresAt.timeIntervalSinceNow / 60))分鐘")
         // v1-286 提早10分鐘refresh,唔等過期先發現refresh唔到
         if token.expiresAt.timeIntervalSinceNow > 600 {
             return token.accessToken
@@ -370,6 +421,7 @@ final class CloudSync {
             return token.accessToken
         }
         noteError286(provider, "no refresh token")
+        noteStatus287(provider, "失敗:access過期又冇refresh token")
         throw CloudSyncError.needsReconnect(provider)
     }
 
