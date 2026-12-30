@@ -145,10 +145,6 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-		C28900012C00000000000001 /* Referral.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28900022C00000000000002 /* Referral.swift */; };
-		C28900032C00000000000003 /* isekai_a.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900042C00000000000004 /* isekai_a.mp4 */; };
-		C28900052C00000000000005 /* isekai_b.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900062C00000000000006 /* isekai_b.mp4 */; };
-		C28900072C00000000000007 /* isekai_c.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900082C00000000000008 /* isekai_c.mp4 */; };
 		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */,
 				B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */,
 				C28900032C00000000000003 /* isekai_a.mp4 in Resources */,
