@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 // v299 新手教學（跟 Android 版全套逐個首次觸發，唔一次過彈晒）：
 // 揀語言＋UI 大小首次開 App 已有（DaYDaYApp.swift），呢度補返
@@ -145,6 +146,60 @@ enum TutorialContent299 {
     }
 }
 
+
+// v303 教學錨點:目標掣用preference key報返自己實際global frame,
+// 箭咀/紅圈跟frame畫,唔再估畫面比例(估偏一格:記數指去日記)。
+struct TutorialAnchorKey303: PreferenceKey {
+    static var defaultValue: [String: CGRect] { [:] }
+    static func reduce(value: inout [String: CGRect],
+                       nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+extension View {
+    func tutorialAnchor303(_ id: String) -> some View {
+        background(GeometryReader { geo in
+            Color.clear.preference(key: TutorialAnchorKey303.self,
+                                   value: [id: geo.frame(in: .global)])
+        })
+    }
+}
+
+// v303 語音教學朗讀:廣東話zh-HK優先,冇就zh-TW/zh-CN/預設。
+// .playback類別唔受靜音掣影響(教學要出聲),duckOthers壓低其他聲;
+// 停嗰陣deactivate俾返其他app。淨語音教學用,其他教學唔讀。
+// 唔加@MainActor:淨喺UI主線程叫,避actor隔離編譯嫌疑(v300教訓)
+final class TutorialSpeaker303: ObservableObject {
+    private let synth = AVSpeechSynthesizer()
+    func speak303(_ raw: String) {
+        stop303()
+        var text = ""
+        for scalar in raw.unicodeScalars
+        where !scalar.properties.isEmojiPresentation {
+            text.unicodeScalars.append(scalar)
+        }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio,
+                                 options: [.duckOthers])
+        try? session.setActive(true)
+        let utter = AVSpeechUtterance(string: text)
+        utter.voice = AVSpeechSynthesisVoice(language: "zh-HK")
+            ?? AVSpeechSynthesisVoice(language: "zh-TW")
+            ?? AVSpeechSynthesisVoice(language: "zh-CN")
+        utter.rate = 0.48
+        synth.speak(utter)
+    }
+    func stop303() {
+        if synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+        }
+        try? AVAudioSession.sharedInstance()
+            .setActive(false, options: [.notifyOthersOnDeactivation])
+    }
+}
+
 /// 教學浮窗：畫面中間半透明卡（跟 Android），後面頁面暗住照睇到。
 /// primaryTitle 係最後一頁個掣（開始使用／去雲端同步／完成教學…），
 /// allowSkip 控制有冇「跳過教學」，showDontShow 控制「以後不再顯示」。
@@ -155,7 +210,10 @@ struct TutorialCard299: View {
     var showDontShow: Bool = false
     var onFinish: (_ dontShowAgain: Bool) -> Void
     var onSkip: (() -> Void)? = nil
+    // v303 目標掣實際frame(錨點收集),冇就箭咀用返舊估算位
+    var frames303: [String: CGRect] = [:]
 
+    @StateObject private var speaker303 = TutorialSpeaker303()
     @State private var page = 0
     @State private var dontShowAgain = true
 
@@ -163,11 +221,14 @@ struct TutorialCard299: View {
 
     var body: some View {
         ZStack {
+            // v303 遮罩淨視覺暗住、觸控穿透:左右撥換月/撳月曆日子/
+            // 撳排班標籤都做到,淨教學卡同掣食觸控(跟Android浮窗)
             Color.black.opacity(0.35)
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
             // v300 箭咀指住嗰頁講緊嘅掣/位置(跟Android黑箭咀),
-            // 唔遮目標、唔阻撳下一步
-            TutorialArrows300(kind: kind, page: page)
+            // v303 跟目標實際frame+紅圈,唔遮目標、唔阻觸控
+            TutorialArrows300(kind: kind, page: page, frames303: frames303)
                 .allowsHitTesting(false)
             VStack(spacing: 14) {
                 Text(kind.cardTitle)
@@ -183,6 +244,10 @@ struct TutorialCard299: View {
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                if kind == .voice {
+                    Button("🔊 重播") { speakPage303() }
+                        .buttonStyle(TutorialButton299(filled: false))
+                }
                 if pages.count > 1 {
                     Text(pages.indices.map { $0 == page ? "●" : "○" }
                         .joined(separator: "  "))
@@ -196,19 +261,19 @@ struct TutorialCard299: View {
                 }
                 HStack(spacing: 12) {
                     if page > 0 {
-                        Button("上一步") { page -= 1 }
+                        Button("上一步") { speaker303.stop303(); page -= 1 }
                             .buttonStyle(TutorialButton299(filled: false))
                     }
                     if allowSkip {
-                        Button("跳過教學") { (onSkip ?? { onFinish(true) })() }
+                        Button("跳過教學") { speaker303.stop303(); (onSkip ?? { onFinish(true) })() }
                             .buttonStyle(TutorialButton299(filled: false))
                     }
                     Spacer(minLength: 0)
                     if page < pages.count - 1 {
-                        Button("下一步") { page += 1 }
+                        Button("下一步") { speaker303.stop303(); page += 1 }
                             .buttonStyle(TutorialButton299(filled: true))
                     } else {
-                        Button(primaryTitle) { onFinish(dontShowAgain) }
+                        Button(primaryTitle) { speaker303.stop303(); onFinish(dontShowAgain) }
                             .buttonStyle(TutorialButton299(filled: true))
                     }
                 }
@@ -223,6 +288,14 @@ struct TutorialCard299: View {
             .shadow(color: .black.opacity(0.35), radius: 12, x: 0, y: 6)
             .padding(.horizontal, 18)
         }
+        .onAppear { if kind == .voice { speakPage303() } }
+        .onChange(of: page) { _ in
+            if kind == .voice { speakPage303() }
+        }
+        .onDisappear { speaker303.stop303() }
+    }
+    private func speakPage303() {
+        speaker303.speak303(pages[page].title + "。" + pages[page].body)
     }
 }
 
@@ -239,55 +312,93 @@ private struct TutorialButton299: ButtonStyle {
     }
 }
 
-/// v300 教學箭咀：逐套逐頁指邊度（座標係畫面比例，估算位置跟
-/// iOS 實際版面：工具箱左上、標籤條頂部右邊記數/日記、
-/// 本月事務語音/搜尋喺月曆下面）。黑箭咀白底圓，輕跳動畫。
+/// v303 教學箭咀:綁目標實際frame(錨點preference),加紅圈圈住目標;
+/// frame攞唔到先用返v300估算比例位(報告會明講邊支係估算)。
+/// 黑箭咀白底圓,輕跳動畫,跟Android。
+enum TutorialArrowPlace303 {
+    case auto          // 目標喺上半版:箭咀喺目標下面指上;下半版:上面指落
+    case leftMid       // frame左邊中間(左右撥)
+    case rightMid      // frame右邊中間
+    case topInside     // frame頂部入面置中指落(月曆格/搜尋清單頂)
+    case cornerTL, cornerTR, cornerBL, cornerBR // 捏合四角
+}
 struct TutorialArrowSpec300 {
-    let symbol: String
-    let x: CGFloat
+    let symbol: String          // 估算位/固定方向用;auto跟位置定
+    let x: CGFloat              // 估算比例(冇frame先用)
     let y: CGFloat
     let bounceX: CGFloat
     let bounceY: CGFloat
+    var targets303: [String] = []   // 錨點id,順序揀第一個有frame嘅
+    var ring303: Bool = false       // 紅圈圈住目標frame
+    var place303: TutorialArrowPlace303 = .auto
 }
 
 enum TutorialArrowsSpec300 {
     static func specs(kind: TutorialKind299, page: Int) -> [TutorialArrowSpec300] {
         func a(_ s: String, _ x: CGFloat, _ y: CGFloat,
-               _ bx: CGFloat = 0, _ by: CGFloat = -8) -> TutorialArrowSpec300 {
-            TutorialArrowSpec300(symbol: s, x: x, y: y, bounceX: bx, bounceY: by)
+               _ bx: CGFloat = 0, _ by: CGFloat = -8,
+               targets: [String] = [], ring: Bool = false,
+               place: TutorialArrowPlace303 = .auto) -> TutorialArrowSpec300 {
+            TutorialArrowSpec300(symbol: s, x: x, y: y, bounceX: bx, bounceY: by,
+                                 targets303: targets, ring303: ring,
+                                 place303: place)
         }
         switch kind {
         case .language:
-            return [a("arrow.down", 0.5, 0.30, 0, 8)]            // 語言選項
+            // 語言Picker行(手冊跳頁先有frame;首次揀語言畫面冇卡)
+            return [a("arrow.down", 0.5, 0.30, 0, 8,
+                      targets: ["languageOptions"])]
         case .home:
             switch page {
-            case 0: return [a("arrow.left", 0.08, 0.42, -8, 0), // 左右撥換月
-                            a("arrow.right", 0.92, 0.42, 8, 0)]
-            case 1: return [a("arrow.up.left", 0.12, 0.30, -6, -6),   // 捏合放大
-                            a("arrow.up.right", 0.88, 0.30, 6, -6),
-                            a("arrow.down.left", 0.12, 0.64, -6, 6),
-                            a("arrow.down.right", 0.88, 0.64, 6, 6)]
-            case 2: return [a("arrow.up", 0.10, 0.17)]           // 左上工具箱
-            case 3: return [a("arrow.down", 0.5, 0.28, 0, 8)]    // 月曆日子格
-            case 4: return [a("arrow.up", 0.70, 0.19)]           // 標籤條記數
-            default: return [a("arrow.up", 0.84, 0.19)]          // 標籤條日記
+            case 0: return [a("arrow.left", 0.08, 0.42, -8, 0,
+                              targets: ["calendarGrid"], place: .leftMid),
+                            a("arrow.right", 0.92, 0.42, 8, 0,
+                              targets: ["calendarGrid"], place: .rightMid)]
+            case 1: return [a("arrow.up.left", 0.12, 0.30, -6, -6,
+                              targets: ["calendarGrid"], place: .cornerTL),
+                            a("arrow.up.right", 0.88, 0.30, 6, -6,
+                              targets: ["calendarGrid"], place: .cornerTR),
+                            a("arrow.down.left", 0.12, 0.64, -6, 6,
+                              targets: ["calendarGrid"], place: .cornerBL),
+                            a("arrow.down.right", 0.88, 0.64, 6, 6,
+                              targets: ["calendarGrid"], place: .cornerBR)]
+            case 2: return [a("arrow.up", 0.10, 0.17,
+                              targets: ["toolbox"], ring: true)]
+            case 3: return [a("arrow.down", 0.5, 0.28, 0, 8,
+                              targets: ["calendarGrid"], place: .topInside)]
+            case 4: return [a("arrow.up", 0.70, 0.19,
+                              targets: ["moneyTab"], ring: true)]
+            default: return [a("arrow.up", 0.84, 0.19,
+                               targets: ["diaryTab"], ring: true)]
             }
         case .cloud:
-            return [a("arrow.up", 0.28, 0.24)]                   // 雲端連接掣區
+            // 首次教學喺設定主頁指雲端掣;手冊跳頁喺雲端頁指連接區
+            return [a("arrow.up", 0.28, 0.24,
+                      targets: ["cloudConnect", "cloudEntry"], ring: true)]
         case .shift:
             switch page {
-            case 0: return [a("arrow.down", 0.5, 0.34, 0, 8)]    // 循環序列框
-            case 1: return [a("arrow.down", 0.5, 0.46, 0, 8)]    // 開始日期
-            default: return [a("arrow.down", 0.82, 0.34, 0, 8)]  // 套用掣
+            case 0: return [a("arrow.down", 0.5, 0.34, 0, 8,
+                              targets: ["shiftSequence"], ring: true)]
+            case 1: return [a("arrow.down", 0.5, 0.46, 0, 8,
+                              targets: ["shiftStart"], ring: true)]
+            default: return [a("arrow.down", 0.82, 0.34, 0, 8,
+                               targets: ["shiftApply"], ring: true)]
             }
         case .tag:
-            return [a("arrow.up", 0.24, 0.19)]                   // 主頁標籤條
+            return [a("arrow.up", 0.24, 0.19,
+                      targets: ["shiftTags"], ring: true)]
         case .search:
-            return [a("arrow.up", 0.5, 0.15)]                    // 搜尋頁搜尋欄
+            // 首次教學喺主頁指🔍掣;手冊喺搜尋頁,系統searchable欄
+            // 攞唔到frame,錨清單頂部(searchList)指落去
+            return [a("arrow.up", 0.5, 0.15,
+                      targets: ["searchList", "searchBtn"], ring: true)]
         case .voice:
+            // 第2頁講解析掣,但教學卡喺主頁出,解析掣未入語音頁
+            // 唔存在,攞唔到frame,嗰支保留估算位(報告明講)
             return page == 0
-                ? [a("arrow.down", 0.68, 0.70, 0, 8)]            // 本月事務🗣️掣
-                : [a("arrow.down", 0.5, 0.38, 0, 8)]             // 解析掣
+                ? [a("arrow.down", 0.68, 0.70, 0, 8,
+                     targets: ["voiceBtn"], ring: true)]
+                : [a("arrow.down", 0.5, 0.38, 0, 8)]
         }
     }
 }
@@ -295,34 +406,119 @@ enum TutorialArrowsSpec300 {
 struct TutorialArrows300: View {
     let kind: TutorialKind299
     let page: Int
+    var frames303: [String: CGRect] = [:]
     private var specs301: [TutorialArrowSpec300] {
         TutorialArrowsSpec300.specs(kind: kind, page: page)
     }
     var body: some View {
         GeometryReader { geo in
+            let origin = geo.frame(in: .global).origin
             ForEach(specs301.indices, id: \.self) { i in
-                TutorialArrow300(spec: specs301[i])
-                    .position(x: geo.size.width * specs301[i].x,
-                              y: geo.size.height * specs301[i].y)
+                arrowView303(specs301[i], geo: geo, origin: origin)
             }
         }
         .ignoresSafeArea()
     }
+    @ViewBuilder
+    private func arrowView303(_ spec: TutorialArrowSpec300,
+                              geo: GeometryProxy,
+                              origin: CGPoint) -> some View {
+        let frame = spec.targets303.compactMap { frames303[$0] }.first
+        if let frame {
+            // global frame轉返卡座標
+            let r = CGRect(x: frame.minX - origin.x,
+                           y: frame.minY - origin.y,
+                           width: frame.width, height: frame.height)
+            ZStack {
+                if spec.ring303 && r.height <= 220 {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(Color.red, lineWidth: 3)
+                        .frame(width: r.width + 8, height: r.height + 8)
+                        .position(x: r.midX, y: r.midY)
+                }
+                TutorialArrow300(symbol: symbol303(spec, rect: r, geo: geo),
+                                 bounceX: bounce303(spec, rect: r, geo: geo).x,
+                                 bounceY: bounce303(spec, rect: r, geo: geo).y)
+                    .position(pos303(spec, rect: r, geo: geo))
+            }
+        } else {
+            TutorialArrow300(symbol: spec.symbol,
+                             bounceX: spec.bounceX, bounceY: spec.bounceY)
+                .position(x: geo.size.width * spec.x,
+                          y: geo.size.height * spec.y)
+        }
+    }
+    private func below303(_ r: CGRect, geo: GeometryProxy) -> Bool {
+        r.midY < geo.size.height * 0.38
+    }
+    // 大frame(搜尋清單成版)auto改指頂部入面,唔好箭咀飛去版外
+    private func tallAuto303(_ spec: TutorialArrowSpec300,
+                             rect r: CGRect) -> Bool {
+        spec.place303 == .auto && r.height > 220
+    }
+    private func symbol303(_ spec: TutorialArrowSpec300, rect r: CGRect,
+                           geo: GeometryProxy) -> String {
+        if tallAuto303(spec, rect: r) { return "arrow.down" }
+        switch spec.place303 {
+        case .auto: return below303(r, geo: geo) ? "arrow.up" : "arrow.down"
+        case .topInside: return "arrow.down"
+        default: return spec.symbol
+        }
+    }
+    private func bounce303(_ spec: TutorialArrowSpec300, rect r: CGRect,
+                           geo: GeometryProxy) -> CGPoint {
+        if tallAuto303(spec, rect: r) { return CGPoint(x: 0, y: 8) }
+        switch spec.place303 {
+        case .auto:
+            return CGPoint(x: 0, y: below303(r, geo: geo) ? -8 : 8)
+        case .topInside:
+            return CGPoint(x: 0, y: 8)
+        default:
+            return CGPoint(x: spec.bounceX, y: spec.bounceY)
+        }
+    }
+    private func pos303(_ spec: TutorialArrowSpec300, rect r: CGRect,
+                        geo: GeometryProxy) -> CGPoint {
+        if tallAuto303(spec, rect: r) {
+            return CGPoint(x: r.midX, y: r.minY + 26)
+        }
+        switch spec.place303 {
+        case .auto:
+            return CGPoint(x: r.midX,
+                           y: below303(r, geo: geo) ? r.maxY + 30 : r.minY - 30)
+        case .leftMid:
+            return CGPoint(x: r.minX + 26, y: r.midY)
+        case .rightMid:
+            return CGPoint(x: r.maxX - 26, y: r.midY)
+        case .topInside:
+            return CGPoint(x: r.midX, y: r.minY + 26)
+        case .cornerTL:
+            return CGPoint(x: r.minX + 30, y: r.minY + 30)
+        case .cornerTR:
+            return CGPoint(x: r.maxX - 30, y: r.minY + 30)
+        case .cornerBL:
+            return CGPoint(x: r.minX + 30, y: r.maxY - 30)
+        case .cornerBR:
+            return CGPoint(x: r.maxX - 30, y: r.maxY - 30)
+        }
+    }
 }
 
 private struct TutorialArrow300: View {
-    let spec: TutorialArrowSpec300
+    let symbol: String
+    let bounceX: CGFloat
+    let bounceY: CGFloat
     @State private var bounce = false
     var body: some View {
-        Image(systemName: spec.symbol)
+        Image(systemName: symbol)
             .font(.system(size: 26, weight: .black))
             .foregroundColor(.black)
             .padding(9)
             .background(Color.white.opacity(0.9))
             .clipShape(Circle())
             .shadow(color: .black.opacity(0.35), radius: 3, x: 0, y: 2)
-            .offset(x: bounce ? spec.bounceX : 0,
-                    y: bounce ? spec.bounceY : 0)
+            .offset(x: bounce ? bounceX : 0,
+                    y: bounce ? bounceY : 0)
             .onAppear {
                 withAnimation(.easeInOut(duration: 0.55)
                     .repeatForever(autoreverses: true)) { bounce = true }
@@ -337,6 +533,7 @@ struct ManualTutorialDest300<Content: View>: View {
     let content: Content
     @Environment(\.dismiss) private var dismiss
     @State private var showCard = false
+    @State private var frames303: [String: CGRect] = [:]
 
     // v301 明寫init,content即刻砌好存值,唔存closure
     // (存closure會撞actor隔離/Sendable檢查,v300編譯失敗嫌疑之一)
@@ -352,10 +549,12 @@ struct ManualTutorialDest300<Content: View>: View {
                 TutorialCard299(kind: kind, primaryTitle: "完成",
                                 allowSkip: true,
                                 onFinish: { _ in dismiss() },
-                                onSkip: { dismiss() })
+                                onSkip: { dismiss() },
+                                frames303: frames303)
                     .zIndex(30)
             }
         }
+        .onPreferenceChange(TutorialAnchorKey303.self) { frames303 = $0 }
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 showCard = true

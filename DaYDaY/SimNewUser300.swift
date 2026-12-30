@@ -247,6 +247,68 @@ enum ManualTut300 {
     }
 }
 
+
+/// v303 雙重確認彈窗(自製,唔用system alert接力):
+/// v300兩個alert接力,第一個閂嗰陣binding setter重置step=0
+/// 冚走step2,撳繼續冇反應。同一個彈窗兩步內容,step唔經
+/// 閂彈窗,唔會俾重置。入測試/結束測試共用。
+struct SimConfirmDialog303: View {
+    @Binding var step: Int          // 0唔出,1第一步,2第二步
+    let title1: String
+    let message1: String
+    let title2: String
+    let message2: String
+    let confirmTitle: String
+    let onConfirm: () -> Void
+    var body: some View {
+        if step > 0 {
+            ZStack {
+                Color.black.opacity(0.4).ignoresSafeArea()
+                VStack(spacing: 14) {
+                    Text(step == 1 ? title1 : title2)
+                        .font(.headline).multilineTextAlignment(.center)
+                    Text(step == 1 ? message1 : message2)
+                        .font(.subheadline).foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 12) {
+                        Button("取消") { step = 0 }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color(.secondarySystemBackground))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        if step == 1 {
+                            Button("繼續") { step = 2 }
+                                .bold().foregroundColor(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 10)
+                                .background(Color.blue)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        } else {
+                            Button(confirmTitle) {
+                                step = 0
+                                onConfirm()
+                            }
+                            .bold().foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(Color.red)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: 340)
+                .background(Color(.systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 20))
+                .shadow(color: .black.opacity(0.3), radius: 12, x: 0, y: 6)
+                .padding(.horizontal, 24)
+            }
+            .zIndex(60)
+        }
+    }
+}
+
 /// 測試模式長期橫額：頂部細膠囊，唔遮教學卡下一步掣。
 /// 結束要雙重確認，錯誤明講、快照保留。
 struct SimBanner300: View {
@@ -273,25 +335,19 @@ struct SimBanner300: View {
             Spacer()
         }
         .padding(.top, 4)
-        .alert("結束測試模式？", isPresented: Binding(
-            get: { confirmStep == 1 }, set: { if !$0 { confirmStep = 0 } })) {
-            Button("取消", role: .cancel) { confirmStep = 0 }
-            Button("繼續") { confirmStep = 2 }
-        } message: {
-            Text("測試期間改嘅嘢全部唔保留，會還原返入測試之前嘅所有原有資料。")
-        }
-        .alert("真係結束同還原？", isPresented: Binding(
-            get: { confirmStep == 2 }, set: { if !$0 { confirmStep = 0 } })) {
-            Button("取消", role: .cancel) { confirmStep = 0 }
-            Button("結束測試，還原資料", role: .destructive) {
-                confirmStep = 0
-                // v301 Sim300.exit係@MainActor,alert掣明寫assumeIsolated
+        .overlay {
+            SimConfirmDialog303(
+                step: $confirmStep,
+                title1: "結束測試模式？",
+                message1: "測試期間改嘅嘢全部唔保留，會還原返入測試之前嘅所有原有資料。",
+                title2: "真係結束同還原？",
+                message2: "還原成功先會刪快照；失敗會保留快照俾你再試。",
+                confirmTitle: "結束測試，還原資料") {
+                // v301 Sim300.exit係@MainActor,明寫assumeIsolated
                 errorText = MainActor.assumeIsolated {
                     Sim300.exit(store: store)
                 }
             }
-        } message: {
-            Text("還原成功先會刪快照；失敗會保留快照俾你再試。")
         }
         .alert(errorText ?? "", isPresented: Binding(
             get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {

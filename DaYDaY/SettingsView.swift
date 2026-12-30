@@ -45,6 +45,9 @@ struct SettingsView: View {
     @State private var goManualCloud302 = false
     @State private var goManualShift302 = false
     @State private var goManual300 = false
+    // v303 教學箭咀錨點frame(雲端掣/語言/排班框)
+    @State private var tutorialFrames303: [String: CGRect] = [:]
+    @State private var shiftFrames303: [String: CGRect] = [:]
 
     private let presetTrios: [[String]] = [
         ["#4F46E5", "#E0E7FF", "#FFFFFF"],
@@ -71,6 +74,7 @@ struct SettingsView: View {
                                 List { cloudSection287 }.homeList288()
                                     .navigationTitle("☁️ 雲端同步")
                             }
+                            .tutorialAnchor303("cloudEntry")
                             settingsButton288("💾 備份 / 還原", colors: ["#FBCFE8", "#F9A8D4"]) {
                                 List { backupSection287 }.homeList288()
                                     .navigationTitle("💾 備份 / 還原")
@@ -154,7 +158,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 1.302").foregroundColor(.secondary)
+                                Text("現在使用版本 1.303").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -164,6 +168,9 @@ struct SettingsView: View {
                     }
                     .padding(16)
                 }
+            }
+            .onPreferenceChange(TutorialAnchorKey303.self) {
+                tutorialFrames303 = $0
             }
             // v299 首次入設定彈雲端教學(同一次開App只彈一次,跟Android)
             .overlay {
@@ -178,7 +185,8 @@ struct SettingsView: View {
                                     onSkip: {
                                         showCloudTut299 = false
                                         TutorialStore299.markSeen(.cloud)
-                                    })
+                                    },
+                                    frames303: tutorialFrames303)
                     .zIndex(30)
                 }
             }
@@ -316,9 +324,13 @@ struct SettingsView: View {
                 TutorialCard299(kind: .shift, primaryTitle: "完成教學",
                                 allowSkip: true,
                                 onFinish: { _ in finishShiftTut299() },
-                                onSkip: { finishShiftTut299() })
+                                onSkip: { finishShiftTut299() },
+                                frames303: shiftFrames303)
                 .zIndex(30)
             }
+        }
+        .onPreferenceChange(TutorialAnchorKey303.self) {
+            shiftFrames303 = $0
         }
         .onAppear {
             if !TutorialStore299.isSeen(.shift)
@@ -419,6 +431,7 @@ struct SettingsView: View {
                 Text("简体中文").tag("hans")
                 Text("English").tag("en")
             }
+            .tutorialAnchor303("languageOptions")
         }
     }
 
@@ -459,7 +472,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.302").foregroundColor(.secondary)
+            Text("現在使用版本 1.303").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -550,7 +563,10 @@ struct SettingsView: View {
                     } }
                         .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                 }
-            }.disabled(cloudBusy)
+            }
+            .tutorialAnchor303(provider == .googleDrive
+                               ? "cloudConnect" : "cloudConnectDropbox")
+            .disabled(cloudBusy)
             // v1-288 即時狀態+錯誤碼,影相查邊步斷(唔含token)
             Text("狀態：\(CloudSync.shared.status287(provider))")
                 .font(.caption2).foregroundColor(.secondary)
@@ -593,7 +609,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.302").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.303").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -615,15 +631,19 @@ struct SettingsView: View {
             if store.data.settings.shiftEnabled {
                 DatePicker("循環開始日期", selection: $store.data.settings.shiftStart,
                            displayedComponents: .date)
+                    .tutorialAnchor303("shiftStart")
                 HStack {
                     TextField("循環序列（逗號分隔，如 A,P,N,O）", text: $sequenceText)
                     Button("套用") {
+                        // v303 教學箭咀錨點喺套用掣
                         let parts = sequenceText.split(whereSeparator: { ",， ".contains($0) })
                             .map { String(String($0).trimmingCharacters(in: .whitespaces).prefix(2)) }
                             .filter { !$0.isEmpty }
                         if !parts.isEmpty { store.data.settings.sequence = parts }
                     }
+                    .tutorialAnchor303("shiftApply")
                 }
+                .tutorialAnchor303("shiftSequence")
                 // Only shifts in the sequence are shown; unused default
                 // shifts stay hidden. Defaults can be renamed (max 2
                 // characters) and recoloured, but not deleted.
@@ -970,6 +990,7 @@ struct SettingsView: View {
                 Text("简体中文").tag("hans")
                 Text("English").tag("en")
             }
+            .tutorialAnchor303("languageOptions")
         }
     }
 
@@ -1094,7 +1115,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.302",
+            "app_version": "iOS 1.303",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -1571,21 +1592,15 @@ struct DeveloperPanelView: View {
                     Button("關閉") { dismiss() }.bold().foregroundColor(.red)
                 }
             }
-            .alert("模擬新用戶第一次入 App？", isPresented: Binding(
-                get: { simConfirmStep300 == 1 },
-                set: { if !$0 { simConfirmStep300 = 0 } })) {
-                Button("取消", role: .cancel) { simConfirmStep300 = 0 }
-                Button("繼續") { simConfirmStep300 = 2 }
-            } message: {
-                Text("畫面資料會暫時清走好似新安裝咁，由揀語言開始。原有資料會先快照，結束測試先還原。")
-            }
-            .alert("真係開始測試模式？", isPresented: Binding(
-                get: { simConfirmStep300 == 2 },
-                set: { if !$0 { simConfirmStep300 = 0 } })) {
-                Button("取消", role: .cancel) { simConfirmStep300 = 0 }
-                Button("開始測試", role: .destructive) {
-                    simConfirmStep300 = 0
-                    // v301 Sim300.enter係@MainActor,alert掣明寫assumeIsolated
+            .overlay {
+                SimConfirmDialog303(
+                    step: $simConfirmStep300,
+                    title1: "模擬新用戶第一次入 App？",
+                    message1: "畫面資料會暫時清走好似新安裝咁，由揀語言開始。原有資料會先快照，結束測試先還原。",
+                    title2: "真係開始測試模式？",
+                    message2: "快照寫入同驗證成功先會清資料入測試；失敗唔入、原有資料唔郁。",
+                    confirmTitle: "開始測試") {
+                    // v301 Sim300.enter係@MainActor,明寫assumeIsolated
                     let enterError301 = MainActor.assumeIsolated {
                         Sim300.enter(store: store)
                     }
@@ -1595,8 +1610,6 @@ struct DeveloperPanelView: View {
                         dismiss()
                     }
                 }
-            } message: {
-                Text("快照寫入同驗證成功先會清資料入測試；失敗唔入、原有資料唔郁。")
             }
             .alert(simError300 ?? "", isPresented: Binding(
                 get: { simError300 != nil },

@@ -210,6 +210,9 @@ struct CalendarView: View {
     // v300 手冊跳頁:主頁/語音/標籤喺主頁出卡,搜尋入搜尋頁出卡
     @State private var manualKind300: TutorialKind299? = nil
     @State private var manualSearch300 = false
+    // v303 教學箭咀錨點frame(工具箱/記數/日記/標籤/月曆/語音/搜尋)
+    @State private var tutorialFrames303: [String: CGRect] = [:]
+    @State private var searchFrames303: [String: CGRect] = [:]
 
     private var settings: AppSettings { store.data.settings }
     private var ink: Color { store.pageInk295(for: .home) }
@@ -364,6 +367,9 @@ struct CalendarView: View {
             }
             // v299 新手教學浮窗(畫面中間半透明卡,跟Android)
             .overlay { tutorialOverlays299 }
+            .onPreferenceChange(TutorialAnchorKey303.self) {
+                tutorialFrames303 = $0
+            }
             .simultaneousGesture(pinchGesture) // v298 唔好阻住單指上下捲
             .task {
                 // v1-290 頂部天氣溫度(快取30分鐘,冇網就淨圖示)
@@ -397,9 +403,13 @@ struct CalendarView: View {
                         TutorialCard299(kind: .search, primaryTitle: "完成",
                                         allowSkip: true,
                                         onFinish: { _ in finishManualSearch300() },
-                                        onSkip: { finishManualSearch300() })
+                                        onSkip: { finishManualSearch300() },
+                                        frames303: searchFrames303)
                             .zIndex(30)
                     }
+                }
+                .onPreferenceChange(TutorialAnchorKey303.self) {
+                    searchFrames303 = $0
                 }
             }
             .sheet(isPresented: $showVoice) { VoiceAddView() }
@@ -432,7 +442,8 @@ struct CalendarView: View {
             TutorialCard299(kind: kind, primaryTitle: "完成",
                             allowSkip: true,
                             onFinish: { _ in finishManual300() },
-                            onSkip: { finishManual300() })
+                            onSkip: { finishManual300() },
+                            frames303: tutorialFrames303)
             .zIndex(30)
         } else if showHomeTut299 {
             TutorialCard299(kind: .home, primaryTitle: "開始使用",
@@ -445,7 +456,7 @@ struct CalendarView: View {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 31) {
                     checkTutorials299()
                 }
-                            })
+                            }, frames303: tutorialFrames303)
             .zIndex(30)
         } else if showTagTut299 {
             TutorialCard299(kind: .tag, primaryTitle: "知道，去撳標籤",
@@ -455,7 +466,8 @@ struct CalendarView: View {
                                 showTagTut299 = false
                                 TutorialStore299.tagPending299 = false
                                 TutorialStore299.markSeen(.tag)
-                            })
+                            },
+                            frames303: tutorialFrames303)
             .zIndex(30)
         } else if showVoiceTut299 {
             TutorialCard299(kind: .voice, primaryTitle: "去試語音",
@@ -470,7 +482,8 @@ struct CalendarView: View {
                                 showVoiceTut299 = false
                                 TutorialStore299.markSeen(.voice)
                                 TutorialStore299.clearVoiceDue299()
-                            })
+                            },
+                            frames303: tutorialFrames303)
             .zIndex(30)
         } else if showSearchTut299 {
             TutorialCard299(kind: .search, primaryTitle: "開始搜尋",
@@ -484,7 +497,8 @@ struct CalendarView: View {
                                 showSearchTut299 = false
                                 TutorialStore299.markSeen(.search)
                                 showSearch = true
-                            })
+                            },
+                            frames303: tutorialFrames303)
             .zIndex(30)
         }
     }
@@ -667,6 +681,7 @@ struct CalendarView: View {
         }
         .buttonStyle(Press3D293())
         .accessibilityLabel(store.t("settings"))
+        .tutorialAnchor303("toolbox")
     }
     private var weatherButton290: some View {
         Button { showWeather287 = true } label: {
@@ -771,7 +786,13 @@ struct CalendarView: View {
                             Button {
                                 highlightShift = (highlightShift == name ? nil : name)
                                 // v299 標籤教學:撳一次標籤先算完成
-                                if TutorialStore299.tagPending299 {
+                                // v303 遮罩穿透後卡喺度都撳到標籤,
+                                // 撳完自動收卡(首次+手冊重溫都係)
+                                if manualKind300 == .tag {
+                                    TutorialStore299.markSeen(.tag)
+                                    finishManual300()
+                                } else if showTagTut299
+                                    || TutorialStore299.tagPending299 {
                                     TutorialStore299.tagPending299 = false
                                     TutorialStore299.markSeen(.tag)
                                     showTagTut299 = false
@@ -794,16 +815,19 @@ struct CalendarView: View {
                 }
                 .padding(.leading, 4)
             }
+            .tutorialAnchor303("shiftTags")
             .frame(maxWidth: .infinity)
             HStack(spacing: 4) {
                 NavigationLink { MoneyView() } label: {
                     capsule287(Text("🧮 \(store.t("money"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
                 .buttonStyle(Press3D293())
+                .tutorialAnchor303("moneyTab")
                 NavigationLink { DiaryView(date: Date().dayStart) } label: {
                     capsule287(Text("📓 \(store.t("diary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
                 .buttonStyle(Press3D293())
+                .tutorialAnchor303("diaryTab")
                 NavigationLink { AnniversaryListView() } label: {
                     capsule287(Text("🎂 \(store.t("anniversary"))").font(.system(size: fs(12), weight: .bold)).lineLimit(1).fixedSize())
                 }
@@ -936,6 +960,7 @@ struct CalendarView: View {
             }
             .padding(.horizontal, 4)
         }
+        .tutorialAnchor303("calendarGrid")
         // v298 simultaneous+方向檢查:上下拉俾ScrollView捲頁,
         // 橫向明顯大過直向先當左右掃換月,唔打架
         .simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { v in
@@ -1082,6 +1107,7 @@ struct CalendarView: View {
                 }
                 .buttonStyle(Press3D293())
                 .accessibilityLabel(store.t("voice"))
+                .tutorialAnchor303("voiceBtn")
                 Button {
                     // v299 首次入搜尋先出教學,之後先開搜尋(跟Android)
                     if TutorialStore299.isSeen(.search) {
@@ -1094,6 +1120,7 @@ struct CalendarView: View {
                 }
                 .buttonStyle(Press3D293())
                 .accessibilityLabel(store.t("search"))
+                .tutorialAnchor303("searchBtn")
                 Button { showShareChoice289 = true } label: {
                     capsule287(Text("分享").font(.subheadline.bold()))
                 }
@@ -2346,6 +2373,7 @@ struct SearchView: View {
                     }
                 }
             }
+            .tutorialAnchor303("searchList")
             .navigationTitle("🔍 \(store.t("search"))")
             .searchable(text: $query, prompt: "事件 / 日記 / 紀念日")
             .toolbar {
