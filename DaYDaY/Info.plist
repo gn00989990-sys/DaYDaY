@@ -30,6 +30,10 @@
 	<string>DaYDaY 用相簿俾你揀相放入日記、事件同記數收據，相片只會存喺你部機。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>DaYDaY 將你分享或者下載嘅日記圖儲存去相簿。</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>DaYDaY 讀你 iPhone 月曆嘅事項，俾你揀選匯入 DaYDaY，唔會改動或者刪除你原本嘅月曆。</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>DaYDaY 讀你 iPhone 月曆嘅事項，俾你揀選匯入 DaYDaY，唔會改動或者刪除你原本嘅月曆。</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>DaYDaY 用 Face ID 解鎖 App，保護你嘅排班同記數資料。</string>
 	<!-- No UIBackgroundModes: local event reminders use

@@ -3,6 +3,7 @@ import UIKit
 import UniformTypeIdentifiers
 import CryptoKit
 import PhotosUI
+import EventKit
 
 /// DaYDaY iOS settings. v1-289: 推薦接 Android 同一 Firebase 後台
 /// （Referral.swift）、逐頁背景跟 Android。StoreKit 購買未接駁。
@@ -100,17 +101,21 @@ struct SettingsView: View {
                                 Text("🤏 放大縮細靈敏度").bold()
                                 Spacer()
                                 Text("\(Int((store.data.settings.pinchSensitivity291 * 100).rounded()))%")
-                                    .foregroundColor(.secondary)
+                                    .bold().foregroundColor(Color(hex: "#134E4A"))
                                 Button("重置") { store.data.settings.pinchSensitivity291 = 1 }
                                     .font(.caption)
                             }
                             Slider(value: $store.data.settings.pinchSensitivity291,
                                    in: 0.5...2.0, step: 0.05)
                             Text("100% 係原本觸感；調高輕輕縮就轉月曆／年曆，調低要縮多啲先轉，唔易誤觸。調完返月曆即刻試縮放。")
-                                .font(.caption).foregroundColor(.secondary)
+                                .font(.caption).foregroundColor(Color(hex: "#134E4A").opacity(0.75))
                         }
                         .padding(.horizontal, 16).padding(.vertical, 12)
-                        .background(Color.white.opacity(0.85))
+                        .foregroundColor(Color(hex: "#1F2937"))
+                        // v1-292 用戶:俾隻顏色佢。青藍色夾喺假期綠同多語言藍之間
+                        .background(LinearGradient(
+                            colors: [Color(hex: "#99F6E4"), Color(hex: "#38BDF8")],
+                            startPoint: .top, endPoint: .bottom).opacity(0.92))
                         .clipShape(RoundedRectangle(cornerRadius: 22))
                         settingsButton288(languageLabel288, colors: ["#BFDBFE", "#60A5FA"]) {
                             List { languageSection288 }.homeList288()
@@ -128,7 +133,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 V1-291").foregroundColor(.secondary)
+                                Text("現在使用版本 V1-292").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -269,6 +274,10 @@ struct SettingsView: View {
                 ShareLink(item: url) { Text("分享備份檔") }
             }
             Button("匯入備份 JSON") { importing = true }
+            // v1-292 用戶指定:匯入擺備份/還原入面
+            NavigationLink("📥 匯入 iPhone 月曆／其他 App 匯出檔") {
+                CalendarImportView292()
+            }
         }
     }
     private var cloudSection287: some View {
@@ -294,7 +303,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.291").foregroundColor(.secondary)
+            Text("現在使用版本 1.292").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -312,15 +321,18 @@ struct SettingsView: View {
             // v1-291 四粒掣以前逼一行,中斷貼住重新連接,誤撳即刻登出
             // 又冇確認。分兩行:上載/下載一行,重新連接/中斷一行,
             // 中斷要二次確認先真係斷。
-            VStack(alignment: .leading, spacing: 10) {
+            // v1-292 真兇:成行多粒Button喺List入面冇buttonStyle,
+            // SwiftUI會成行當一粒掣,撳上載同時觸發重新連接(彈登入)
+            // 同中斷(彈確認)。每粒加.borderless先各自反應。
+            // 排版跟用戶批:上載/下載一行,重新連接一行,
+            // 中斷紅色獨立一行擺最底,間距拉開。
+            VStack(alignment: .leading, spacing: 14) {
                 if connected {
-                  HStack(spacing: 18) {
+                  HStack(spacing: 28) {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
+                        .buttonStyle(.borderless)
                     Button("下載還原") { cloudAction {
-                        // v1-288 還原前守衛token+寫即時狀態,還原後驗證
                         CloudSync.shared.beginRestoreGuard287(provider)
-                        // v1-286 還原前先留本機備份檔,還原錯都救得返;
-                        // 唔叫用戶刪app/清資料
                         if let local = store.exportData() {
                             let stamp = Int(Date().timeIntervalSince1970)
                             let url = FileManager.default.urls(
@@ -339,14 +351,16 @@ struct SettingsView: View {
                         }
                         return "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
                     } }
+                        .buttonStyle(.borderless)
                   }
-                  HStack(spacing: 18) {
-                    // v1-285 登入過期唔使中斷再連:直接重新連接,狀態唔彈走
-                    Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
-                    Button("中斷", role: .destructive) { confirmDisconnect291 = provider }
-                  }
+                  Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
+                      .buttonStyle(.borderless)
+                  Button("中斷連接", role: .destructive) { confirmDisconnect291 = provider }
+                      .buttonStyle(.borderless)
+                      .foregroundColor(.red)
                 } else {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
+                        .buttonStyle(.borderless)
                 }
             }.disabled(cloudBusy)
             // v1-288 即時狀態+錯誤碼,影相查邊步斷(唔含token)
@@ -391,7 +405,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.291").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.292").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -872,7 +886,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.291",
+            "app_version": "iOS 1.292",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -885,6 +899,335 @@ struct SettingsView: View {
         } else {
             message = "傳送失敗，請稍後再試"
         }
+    }
+}
+
+
+// MARK: - v1-292 匯入 iPhone 月曆 / .ics 匯出檔(備份/還原入面)
+// 淨係加,唔覆蓋唔刪現有資料;匯入前預覽揀選,重覆預設唔揀,
+// 匯入前自動留本機備份檔。
+struct ImportCandidate292: Identifiable {
+    let id = UUID()
+    var title: String
+    var start: Date
+    var end: Date
+    var hasTime: Bool
+    var location: String = ""
+    var details: String = ""
+    var repeatRule: RepeatRule = .none
+    var repeatEnd: Date? = nil
+    var source: String = ""
+    var duplicate: Bool = false
+}
+
+struct CalendarImportView292: View {
+    @EnvironmentObject var store: Store
+    @State private var candidates: [ImportCandidate292] = []
+    @State private var selected: Set<UUID> = []
+    @State private var status292 = "揀來源：讀 iPhone 月曆，或者揀其他 App 匯出嘅 .ics 檔。匯入前會俾你預覽揀選，唔會覆蓋現有資料。"
+    @State private var pickingICS = false
+    @State private var calendars292: [EKCalendar] = []
+    @State private var chosenCalIDs: Set<String> = []
+    @State private var fromDate = Date().adding(days: -30)
+    @State private var toDate = Date().adding(days: 365)
+    @State private var busy292 = false
+    private let ekStore = EKEventStore()
+
+    var body: some View {
+        List {
+            Section("來源") {
+                Button("📅 讀 iPhone 月曆") { Task { await loadPhoneCalendars() } }
+                    .buttonStyle(.borderless).disabled(busy292)
+                Button("📄 揀 .ics 匯出檔") { pickingICS = true }
+                    .buttonStyle(.borderless).disabled(busy292)
+                Text(status292).font(.caption).foregroundColor(.secondary)
+            }
+            if !calendars292.isEmpty {
+                Section("iPhone 日曆（揀邊啲）") {
+                    ForEach(calendars292, id: \.calendarIdentifier) { cal in
+                        Toggle(cal.title, isOn: Binding(
+                            get: { chosenCalIDs.contains(cal.calendarIdentifier) },
+                            set: { on in
+                                if on { chosenCalIDs.insert(cal.calendarIdentifier) }
+                                else { chosenCalIDs.remove(cal.calendarIdentifier) }
+                            }))
+                    }
+                    DatePicker("由", selection: $fromDate, displayedComponents: .date)
+                    DatePicker("至", selection: $toDate, displayedComponents: .date)
+                    Button("載入預覽") { loadPhoneEvents() }
+                        .buttonStyle(.borderless).disabled(busy292 || chosenCalIDs.isEmpty)
+                }
+            }
+            if !candidates.isEmpty {
+                Section("預覽（\(candidates.count) 項，已揀 \(selected.count) 項）") {
+                    HStack(spacing: 24) {
+                        Button("全揀（唔計重覆）") {
+                            selected = Set(candidates.filter { !$0.duplicate }.map(\.id))
+                        }.buttonStyle(.borderless)
+                        Button("全部唔揀") { selected = [] }.buttonStyle(.borderless)
+                    }
+                    ForEach(candidates) { c in
+                        Toggle(isOn: Binding(
+                            get: { selected.contains(c.id) },
+                            set: { on in
+                                if on { selected.insert(c.id) } else { selected.remove(c.id) }
+                            })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(c.title.isEmpty ? "（冇標題）" : c.title)
+                                    .foregroundColor(c.duplicate ? .secondary : .primary)
+                                Text("\(dateText292(c))\(c.repeatRule == .none ? "" : " · \(c.repeatRule.label)")\(c.source.isEmpty ? "" : " · \(c.source)")\(c.duplicate ? " · 已有，重覆" : "")")
+                                    .font(.caption).foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                    Button("匯入已揀 \(selected.count) 項") { doImport() }
+                        .buttonStyle(.borderless).disabled(selected.isEmpty || busy292)
+                }
+            }
+        }
+        .navigationTitle("📥 匯入月曆")
+        .fileImporter(isPresented: $pickingICS,
+                      allowedContentTypes: [UTType(filenameExtension: "ics") ?? .data, .data]) { result in
+            switch result {
+            case .success(let url):
+                let okAccess = url.startAccessingSecurityScopedResource()
+                defer { if okAccess { url.stopAccessingSecurityScopedResource() } }
+                if let raw = try? Data(contentsOf: url),
+                   let text = String(data: raw, encoding: .utf8) ?? String(data: raw, encoding: .isoLatin1) {
+                    setCandidates(parseICS292(text), sourceLabel: url.lastPathComponent)
+                } else { status292 = "讀唔到個檔，確認係 .ics 匯出檔。" }
+            case .failure:
+                status292 = "揀檔取消／失敗。"
+            }
+        }
+    }
+
+    private func dateText292(_ c: ImportCandidate292) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_Hant_HK")
+        f.timeZone = TimeZone(identifier: "Asia/Hong_Kong")
+        f.dateFormat = c.hasTime ? "yyyy-MM-dd HH:mm" : "yyyy-MM-dd"
+        if c.end.dayStart > c.start.dayStart {
+            return "\(f.string(from: c.start)) 至 \(f.string(from: c.end))"
+        }
+        return f.string(from: c.start)
+    }
+
+    private func setCandidates(_ list: [ImportCandidate292], sourceLabel: String) {
+        var out = list
+        for i in out.indices { out[i].duplicate = isDuplicate292(out[i]) }
+        out.sort { $0.start < $1.start }
+        candidates = out
+        selected = Set(out.filter { !$0.duplicate }.map(\.id))
+        let dup = out.filter(\.duplicate).count
+        status292 = out.isEmpty
+            ? "\(sourceLabel)：搵唔到事項。"
+            : "\(sourceLabel)：共 \(out.count) 項，\(dup) 項同現有重覆（預設唔揀）。核對完撳最底匯入。"
+    }
+
+    private func isDuplicate292(_ c: ImportCandidate292) -> Bool {
+        store.data.events.contains { e in
+            e.title == c.title && e.start.dayStart == c.start.dayStart
+                && e.hasTime == c.hasTime
+                && (!c.hasTime || Calendar.hk.component(.hour, from: e.time) == Calendar.hk.component(.hour, from: c.start)
+                    && Calendar.hk.component(.minute, from: e.time) == Calendar.hk.component(.minute, from: c.start))
+        }
+    }
+
+    private func doImport() {
+        // 匯入前留本機備份,入錯都救得返
+        if let local = store.exportData() {
+            let stamp = Int(Date().timeIntervalSince1970)
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("dayday-before-import-\(stamp).json")
+            try? local.write(to: url, options: .atomic)
+        }
+        let picked = candidates.filter { selected.contains($0.id) }
+        for c in picked {
+            var e = CalEvent()
+            e.title = c.title
+            e.start = c.start.dayStart
+            e.end = max(c.start.dayStart, c.end.dayStart)
+            e.hasTime = c.hasTime
+            e.time = c.start
+            e.location = c.location
+            e.details = c.details
+            e.repeatRule = c.repeatRule
+            e.repeatEnd = c.repeatEnd
+            store.data.events.append(e)
+        }
+        status292 = "已匯入 \(picked.count) 項入 DaYDaY，現有資料冇郁。匯入前備份已留喺本機。"
+        candidates = []
+        selected = []
+    }
+
+    // MARK: iPhone 月曆(EventKit,撳嗰陣先申請權限)
+    private func loadPhoneCalendars() async {
+        busy292 = true
+        defer { busy292 = false }
+        let granted: Bool
+        if #available(iOS 17.0, *) {
+            granted = (try? await ekStore.requestFullAccessToEvents()) ?? false
+        } else {
+            granted = await withCheckedContinuation { cont in
+                ekStore.requestAccess(to: .event) { ok, _ in cont.resume(returning: ok) }
+            }
+        }
+        guard granted else {
+            status292 = "未俾月曆權限。去 iPhone 設定 > 私隱與保安 > 日曆，俾 DaYDaY 讀取，再返嚟試。"
+            return
+        }
+        calendars292 = ekStore.calendars(for: .event)
+        chosenCalIDs = Set(calendars292.map(\.calendarIdentifier))
+        status292 = "讀到 \(calendars292.count) 個日曆，揀好日子範圍撳「載入預覽」。"
+    }
+
+    private func loadPhoneEvents() {
+        let cals = calendars292.filter { chosenCalIDs.contains($0.calendarIdentifier) }
+        let pred = ekStore.predicateForEvents(withStart: fromDate.dayStart,
+                                              end: toDate.dayStart.adding(days: 1),
+                                              calendars: cals)
+        let evs = ekStore.events(matching: pred)
+        let list = evs.map { ev -> ImportCandidate292 in
+            var c = ImportCandidate292(title: ev.title ?? "",
+                                       start: ev.startDate,
+                                       end: ev.isAllDay ? ev.endDate.adding(days: -1) : ev.endDate,
+                                       hasTime: !ev.isAllDay)
+            c.location = ev.location ?? ""
+            c.details = ev.notes ?? ""
+            c.source = ev.calendar.title
+            if let rule = ev.recurrenceRules?.first {
+                switch rule.frequency {
+                case .daily: c.repeatRule = .daily
+                case .weekly: c.repeatRule = .weekly
+                case .monthly: c.repeatRule = .monthly
+                case .yearly: c.repeatRule = .yearly
+                @unknown default: c.repeatRule = .none
+                }
+                if rule.interval > 1 { c.repeatRule = .none } // DaYDaY模型冇間隔,唔扮有
+                c.repeatEnd = rule.recurrenceEnd?.endDate
+            }
+            return c
+        }
+        setCandidates(list, sourceLabel: "iPhone 月曆")
+    }
+
+    // MARK: .ics 解析(VEVENT;RRULE淨支援FREQ+UNTIL/COUNT,INTERVAL>1當不重覆)
+    private func parseICS292(_ text: String) -> [ImportCandidate292] {
+        // unfold:續行以空格/tab開頭
+        var lines: [String] = []
+        for raw in text.components(separatedBy: .newlines) {
+            if (raw.hasPrefix(" ") || raw.hasPrefix("\t")), !lines.isEmpty {
+                lines[lines.count - 1] += String(raw.dropFirst())
+            } else { lines.append(raw.trimmingCharacters(in: .whitespaces)) }
+        }
+        var out: [ImportCandidate292] = []
+        var cur: [String: (params: String, value: String)] = [:]
+        var inEvent = false
+        for line in lines {
+            if line == "BEGIN:VEVENT" { inEvent = true; cur = [:]; continue }
+            if line == "END:VEVENT" {
+                inEvent = false
+                if let c = candidateFromICS292(cur) { out.append(c) }
+                continue
+            }
+            guard inEvent, let colon = line.firstIndex(of: ":") else { continue }
+            let head = String(line[..<colon])
+            let value = String(line[line.index(after: colon)...])
+            let parts = head.split(separator: ";", maxSplits: 1).map(String.init)
+            cur[parts[0].uppercased()] = (parts.count > 1 ? parts[1] : "", value)
+        }
+        return out
+    }
+
+    private func candidateFromICS292(_ f: [String: (params: String, value: String)]) -> ImportCandidate292? {
+        guard let ds = f["DTSTART"], let start = parseICSDate292(ds) else { return nil }
+        let allDay = ds.params.contains("VALUE=DATE") || ds.value.count == 8
+        var end = start.date
+        if let de = f["DTEND"], let parsed = parseICSDate292(de) {
+            end = allDay ? parsed.date.adding(days: -1) : parsed.date
+        } else if let dur = f["DURATION"] {
+            end = start.date.addingTimeInterval(parseICSDuration292(dur.value))
+            if allDay { end = end.adding(days: -1) }
+        }
+        var c = ImportCandidate292(title: unescapeICS292(f["SUMMARY"]?.value ?? ""),
+                                   start: start.date, end: max(start.date, end),
+                                   hasTime: !allDay)
+        c.location = unescapeICS292(f["LOCATION"]?.value ?? "")
+        c.details = unescapeICS292(f["DESCRIPTION"]?.value ?? "")
+        c.source = ".ics"
+        if let rrule = f["RRULE"]?.value {
+            var kv: [String: String] = [:]
+            for part in rrule.split(separator: ";") {
+                let p = part.split(separator: "=", maxSplits: 1).map(String.init)
+                if p.count == 2 { kv[p[0].uppercased()] = p[1] }
+            }
+            let interval = Int(kv["INTERVAL"] ?? "1") ?? 1
+            if interval <= 1 {
+                switch kv["FREQ"] {
+                case "DAILY": c.repeatRule = .daily
+                case "WEEKLY": c.repeatRule = .weekly
+                case "MONTHLY": c.repeatRule = .monthly
+                case "YEARLY": c.repeatRule = .yearly
+                default: break
+                }
+            }
+            if let until = kv["UNTIL"],
+               let parsed = parseICSDate292((params: "", value: until)) {
+                c.repeatEnd = parsed.date
+            } else if let count = Int(kv["COUNT"] ?? ""), count > 1, c.repeatRule != .none {
+                let step: Calendar.Component = c.repeatRule == .daily ? .day
+                    : c.repeatRule == .weekly ? .weekOfYear
+                    : c.repeatRule == .monthly ? .month : .year
+                c.repeatEnd = Calendar.hk.date(byAdding: step, value: count - 1, to: c.start)
+            }
+        }
+        return c
+    }
+
+    private func parseICSDate292(_ field: (params: String, value: String)) -> (date: Date, allDay: Bool)? {
+        let v = field.value.trimmingCharacters(in: .whitespaces)
+        var tz = TimeZone(identifier: "Asia/Hong_Kong")!
+        if v.hasSuffix("Z") { tz = TimeZone(secondsFromGMT: 0)! }
+        for part in field.params.split(separator: ";") {
+            if part.hasPrefix("TZID="),
+               let zone = TimeZone(identifier: String(part.dropFirst(5))) { tz = zone }
+        }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = tz
+        for pattern in ["yyyyMMdd'T'HHmmss'Z'", "yyyyMMdd'T'HHmmss", "yyyyMMdd'T'HHmm", "yyyyMMdd"] {
+            fmt.dateFormat = pattern
+            if let d = fmt.date(from: v) { return (d, pattern == "yyyyMMdd") }
+        }
+        return nil
+    }
+
+    private func parseICSDuration292(_ v: String) -> TimeInterval {
+        // PnDTnHnMnS 簡化版
+        var total: TimeInterval = 0
+        var num = ""
+        for ch in v {
+            if ch.isNumber { num.append(ch); continue }
+            let n = Double(num) ?? 0; num = ""
+            switch ch {
+            case "W": total += n * 7 * 86400
+            case "D": total += n * 86400
+            case "H": total += n * 3600
+            case "M": total += n * 60
+            case "S": total += n
+            default: break
+            }
+        }
+        return total
+    }
+
+    private func unescapeICS292(_ v: String) -> String {
+        v.replacingOccurrences(of: "\\n", with: "\n")
+            .replacingOccurrences(of: "\\N", with: "\n")
+            .replacingOccurrences(of: "\\,", with: ",")
+            .replacingOccurrences(of: "\\;", with: ";")
+            .replacingOccurrences(of: "\\\\", with: "\\")
     }
 }
 
