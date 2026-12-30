@@ -15,6 +15,7 @@
 		68505890FAF7525B1BAF1FB7 /* AdsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 740D173B85A40081C4B512D1 /* AdsManager.swift */; };
 		7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */; };
 		A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
+		B28600012C00000000000001 /* TownView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28600022C00000000000002 /* TownView.swift */; };
 		121B2F4179DFD18DB91D6010 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 42D35BC73752536E532BE199 /* Assets.xcassets */; };
 		B69926B2989B5B3DD9C14AE0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */; };
 		84E56D8F3365B99DE053B912 /* DaYDaY.app in Embed */ = {isa = PBXBuildFile; fileRef = F5BF48AA40CAD7891EB709FC /* DaYDaY.app */; };
@@ -28,6 +29,7 @@
 		740D173B85A40081C4B512D1 /* AdsManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdsManager.swift; sourceTree = "<group>"; };
 		D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		A14600022C00000000000002 /* WorldHolidays.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorldHolidays.swift; sourceTree = "<group>"; };
+		B28600022C00000000000002 /* TownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TownView.swift; sourceTree = "<group>"; };
 		42D35BC73752536E532BE199 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		7ECA4F52C504D53520A02786 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -45,6 +47,7 @@
 				740D173B85A40081C4B512D1 /* AdsManager.swift */,
 				D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */,
 				A14600022C00000000000002 /* WorldHolidays.swift */,
+				B28600022C00000000000002 /* TownView.swift */,
 				42D35BC73752536E532BE199 /* Assets.xcassets */,
 				7ECA4F52C504D53520A02786 /* Info.plist */,
 				40198D3173257A1C07D9271A /* PrivacyInfo.xcprivacy */,
@@ -114,6 +117,7 @@
 				68505890FAF7525B1BAF1FB7 /* AdsManager.swift in Sources */,
 				7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */,
 				A14600012C00000000000001 /* WorldHolidays.swift in Sources */,
+				B28600012C00000000000001 /* TownView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -168,14 +172,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 134;
+				CURRENT_PROJECT_VERSION = 135;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.285;
+				MARKETING_VERSION = 1.286;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -191,14 +195,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 134;
+				CURRENT_PROJECT_VERSION = 135;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.285;
+				MARKETING_VERSION = 1.286;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
