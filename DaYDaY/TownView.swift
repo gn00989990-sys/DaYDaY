@@ -131,6 +131,27 @@ final class PlayerView289: UIView {
 // 50/410約0.12,iOS正規化座標用0.12,係估算未驗證。
 // 普攻攻速1(每秒1下),技能獨立CD,喺攻擊節奏入面
 // 優先出招跟Android次序,出招嗰下唔再出普攻。
+// v306 iOS城鎮技能第二批:騎士/弓手/牧師,現行Android表
+// (騎士係聖光系:聖光守護/嘲諷/舉盾+不滅聖盾,唔係舊
+// 橫斬表,嗰套係近衛騎士job6)。公式跟Android code:
+// 聖光守護回最大血(10+10lv)%+減傷(5+5lv)%30秒
+// CD max(1,40-2lv),血<90%+buff完先出;嘲諷半徑45+5lv
+// 強制攻擊10秒+降攻(5+5lv)%10秒取高者,CD max(1,20-2lv);
+// 舉盾被動防禦x(100+20+10lv)/100;不滅聖盾半徑50光環
+// 減傷(5+5lv)%維持35+5lv秒,入範圍自動上出範圍即冇,
+// CD max(1,85-5lv),Boss範圍傷80%承傷因iOS未有Boss
+// 未實裝(唔扮有)。連射被動普攻(30+10lv)%觸發額外
+// (115+5lv)%獨立擲暴;弱點(110+10lv)%必暴CD5;
+// 疾風步攻速+(20+10lv)%移速+(30+10lv)%60秒
+// CD max(5,90-5lv);千箭半徑50(50+30lv)%逐隻擲暴
+// CD max(1,10-lv)。治療術半徑25血%最低者回
+// (135+15lv)%攻逐下擲暴,CD max(1,11-2lv);祝福半徑15
+// 攻防+攻(30+5lv)%維持115+5lv秒CD140;聖光爆發
+// (100+20lv)%+降攻30+(lv-1)%10秒CD4;神聖復活半徑
+// 25+5lv友方回(180+20lv)%逐位擲暴+10精力,敵方
+// (130+20lv)%,CD max(1,22-2lv)。半徑換算跟v305:
+// Android座標/410正規化,估算未驗證。治療/減傷/嘲諷/
+// passive全部真效果,友方AoE唔打友軍。
 struct TownView: View {
     var onExit287: () -> Void = {}
     private struct Hero304: Identifiable {
@@ -153,10 +174,30 @@ struct TownView: View {
         var buffPct305 = 0
         var buffLeft305 = 0.0
         var nextSkillPct305 = 0
+        var holyReduce306 = 0
+        var holyLeft306 = 0.0
+        var undyingReduce306 = 0
+        var undyingLeft306 = 0.0
+        var undyingAuraLeft306 = 0.0 // 騎士施法者光環維持
+        var blessingFlat306 = 0
+        var blessingLeft306 = 0.0
+        var galeAtkPct306 = 0
+        var galeMovePct306 = 0
+        var galeLeft306 = 0.0
         var maxEnergy304: Int { 100 + (lv / 10) * 20 }
         var expNeed304: Int { lv * 50 }
         var effAtk305: Int {
-            buffLeft305 > 0 ? atk * (100 + buffPct305) / 100 : atk
+            var a = buffLeft305 > 0 ? atk * (100 + buffPct305) / 100 : atk
+            if blessingLeft306 > 0 { a += blessingFlat306 }
+            return a
+        }
+        var effDef306: Int {
+            var d = def
+            if job305 == 1 && skillLvs305[2] > 0 { // 舉盾被動
+                d = d * (100 + 20 + 10 * skillLvs305[2]) / 100
+            }
+            if blessingLeft306 > 0 { d += blessingFlat306 }
+            return d
         }
         var skillPointsTotal305: Int { lv >= 99 ? 20 : (lv / 10) * 2 }
         var skillPointsSpent305: Int {
@@ -177,6 +218,10 @@ struct TownView: View {
         var bleedLeft305 = 0.0
         var bleedTick305 = 0.0
         var bleedSrc305 = -1
+        var tauntLeft306 = 0.0
+        var tauntHero306 = -1
+        var atkDownPct306 = 0
+        var atkDownLeft306 = 0.0
     }
     private struct Float305: Identifiable {
         let id: Int
@@ -208,7 +253,10 @@ struct TownView: View {
     // 技能說明用用戶原文全文,唔縮寫
     private static let skillNames305: [Int: [String]] = [
         0: ["乾坤一擲", "連擊", "不屈意志", "🌟 劍術奧義"],
+        1: ["聖光守護", "嘲諷", "舉盾", "🌟 不滅聖盾"],
+        2: ["連射", "弱點射擊", "疾風步", "🌟 千箭齊發"],
         3: ["火球術", "冰箭術", "魔力涌動", "🌟 隕石天降"],
+        4: ["治療術", "祝福", "聖光爆發", "🌟 神聖復活術"],
     ]
     private static let skillDescs305: [Int: [String]] = [
         0: ["150%攻擊力\n（每級遞增15%）\n出血10秒，每秒30%攻擊力\n固定CD6秒",
@@ -219,6 +267,18 @@ struct TownView: View {
             "150％攻擊力\n（每級遞增40％）\n固定CD4秒",
             "buff技能\n+50％攻擊力 維持60秒\n（每級遞增10％ 每級遞減CD5秒）\nCD85秒",
             "範圍技能半徑50\n範圍攻擊 150％攻擊力\n（每級遞增30％）\nCD9秒\n（每級遞減1秒）"],
+        1: ["自身\n回復自身最大生命20%\n（每級遞增10%）\n減傷10%維持30秒\n（每級遞增5%）\nCD38秒（每級遞減2秒）",
+            "範圍DeBuff\n吸引半徑50範圍內所有敵人並降低攻擊力10%\n（每級遞增半徑5及降低攻擊力5%）\n維持10秒\nCD18秒（每級遞減2秒）",
+            "被動技能\n增加自身30%防禦力\n（每級遞增10%）",
+            "範圍Buff+光環\n半徑50範圍內所有勇者及召喚物\n增加10%減傷（每級遞增5%）\n承受半徑50範圍內勇者受所有Boss範圍技能攻擊的傷害的80％傷害（召喚物唔計）\n維持40秒（每級遞增5秒）\nCD80秒（每級遞減5秒）"],
+        2: ["被動技能\n40％普攻觸發技能\n（每級遞增10％）\n120％攻擊力\n（每級遞增5％）",
+            "120％攻擊力（每級遞增10％）\n必定暴擊\n（CD 5秒）",
+            "Buff技能\n攻速+30％ 移速+40％ 維持60秒\n（兩項每級遞增10％ 每級CD遞減5秒）\n（CD85秒）",
+            "半徑50範圍內所有野怪及BOSS\n80％攻擊力\n（每級遞增30％）\n（CD9秒）（每級遞減1秒）"],
+        4: ["半徑25範圍內單體勇者\n回復自身150%攻擊力的血量\n（每級遞增15%）\nCD9秒\n（每級遞減2秒）",
+            "Buff技能\n半徑15範圍內所有勇者\n增加攻擊力35%的攻擊力與防禦\n（每級遞增5%）\n維持120秒（每級遞增5秒）\nCD140秒",
+            "120%攻擊力\n（每級遞增20%）\n降低目標攻擊力30%\n（每級遞增1%）\n維持10秒\n固定CD4秒",
+            "範圍\n半徑30範圍內所有友方及敵方\n（每級遞增半徑5）\n友方回復自身200%攻擊力的血量及10精力\n（每級遞增20%）\n敵方150%攻擊力（每級遞增20%）\nCD20秒（每級遞減2秒）"],
     ]
     private let innX304 = 0.50
     private let innY304 = 0.42
@@ -399,7 +459,7 @@ struct TownView: View {
                 Spacer()
                 Button("✕") { selectedHero304 = nil }
             }
-            Text("⚔️ 攻擊 \(hero.effAtk305)\(hero.buffLeft305 > 0 ? "（Buff+\(hero.buffPct305)% 剩\(Int(hero.buffLeft305))秒）" : "")　🛡️ 防禦 \(hero.def)")
+            Text("⚔️ 攻擊 \(hero.effAtk305)\(hero.buffLeft305 > 0 ? "（Buff+\(hero.buffPct305)% 剩\(Int(hero.buffLeft305))秒）" : "")　🛡️ 防禦 \(hero.effDef306)")
             Text("❤️ 血量 \(Int(hero.hp))/\(Int(hero.maxHp))")
             hpBar286(frac: hero.hp / hero.maxHp, color: .green)
             Text("⚡ 精力 \(Int(hero.energy))/\(hero.maxEnergy304)")
@@ -412,6 +472,22 @@ struct TownView: View {
                      : Double(hero.exp) / Double(max(1, hero.expNeed304)),
                      color: .blue)
             Text("🧪 藥水 x\(hero.potions)（回150，血<60%自動飲）")
+            if hero.holyLeft306 > 0 {
+                Text("✨ 聖光守護：減傷\(hero.holyReduce306)% 剩\(Int(hero.holyLeft306))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.undyingLeft306 > 0 {
+                Text("🛡️ 不滅聖盾：減傷\(hero.undyingReduce306)% 剩\(Int(hero.undyingLeft306))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.blessingLeft306 > 0 {
+                Text("🌟 祝福：攻擊與防禦+\(hero.blessingFlat306) 剩\(Int(hero.blessingLeft306))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
+            if hero.galeLeft306 > 0 {
+                Text("💨 疾風步：攻速+\(hero.galeAtkPct306)% 移速+\(hero.galeMovePct306)% 剩\(Int(hero.galeLeft306))秒")
+                    .font(.caption).foregroundColor(.yellow)
+            }
             if hero.nextSkillPct305 > 0 {
                 Text("🗡️ 劍術奧義：下一招傷害技能+\(hero.nextSkillPct305)%（Buff唔消耗，普攻唔疊）")
                     .font(.caption).foregroundColor(.yellow)
@@ -604,7 +680,7 @@ struct TownView: View {
         let dist = hypot(dx, dy)
         if dist > 0.01 { heroes[hi].facingLeft = dx < 0 }
         if dist > 0.001 {
-            let step = min(dist, 0.085 * dt)
+            let step = min(dist, 0.085 * (heroes[hi].galeLeft306 > 0 ? 1 + Double(heroes[hi].galeMovePct306) / 100 : 1) * dt)
             heroes[hi].x = min(max(heroes[hi].x + dx / dist * step, 0.05), 0.95)
             heroes[hi].y = min(max(heroes[hi].y + dy / dist * step, 0.05), 0.95)
             heroes[hi].moving289 = true
@@ -680,7 +756,7 @@ struct TownView: View {
     // 出招:有技能出到回true(嗰下唔出普攻),未學永遠唔放
     private func castSkill305(hi: Int, targetId: Int) -> Bool {
         let job = heroes[hi].job305
-        guard job == 0 || job == 3 else { return false }
+        guard job >= 0 && job <= 4 else { return false }
         guard let ti = mons.firstIndex(where: { $0.id == targetId })
         else { return false }
         let tx = mons[ti].x
@@ -701,6 +777,215 @@ struct TownView: View {
                 + "傷害+\(heroes[hi].nextSkillPct305)%（一次性消耗）"
             heroes[hi].nextSkillPct305 = 0
             return boosted
+        }
+
+        func radius306(_ androidR: Double) -> Double {
+            androidR / 410 // Android座標換算,估算未驗證
+        }
+        func applyAtkDown306(_ monId: Int, _ pct: Int) {
+            // 降攻只1個取高者,跟Android applyAtkDown242
+            guard let mi = mons.firstIndex(where: { $0.id == monId })
+            else { return }
+            if mons[mi].atkDownLeft306 > 0
+                && mons[mi].atkDownPct306 > pct { return }
+            mons[mi].atkDownPct306 = pct
+            mons[mi].atkDownLeft306 = max(10, mons[mi].atkDownLeft306)
+        }
+        if job == 1 { // 騎士:聖光守護>嘲諷>不滅聖盾,舉盾被動
+            if lvs[0] > 0 && cds[0] <= 0 && heroes[hi].holyLeft306 <= 0
+                && heroes[hi].hp < heroes[hi].maxHp * 0.9 {
+                heroes[hi].skillCds305[0] = Double(max(1, 40 - 2 * lvs[0]))
+                let crit = critRoll305()
+                var heal = Int(heroes[hi].maxHp) * (10 + 10 * lvs[0]) / 100
+                if crit { heal *= 2 }
+                heroes[hi].hp = min(heroes[hi].maxHp,
+                                    heroes[hi].hp + Double(heal))
+                heroes[hi].holyReduce306 = 5 + 5 * lvs[0]
+                heroes[hi].holyLeft306 = 30
+                lastLog304 = "✨ 勇者\(hi + 1) 用「聖光守護」"
+                    + "\(crit ? "（暴擊）" : "")，回復 \(heal) 生命，減傷"
+                    + "\(heroes[hi].holyReduce306)%維持30秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "聖光守護 +\(heal)", crit: crit)
+                return true
+            }
+            if lvs[1] > 0 && cds[1] <= 0 {
+                heroes[hi].skillCds305[1] = Double(max(1, 20 - 2 * lvs[1]))
+                let rad = radius306(Double(45 + 5 * lvs[1]))
+                var n = 0
+                for monId in mons.map({ $0.id }) {
+                    guard let mi = mons.firstIndex(where: { $0.id == monId }),
+                          hypot(mons[mi].x - heroes[hi].x,
+                                mons[mi].y - heroes[hi].y) <= rad
+                    else { continue }
+                    mons[mi].tauntLeft306 = 10
+                    mons[mi].tauntHero306 = hi
+                    applyAtkDown306(monId, 5 + 5 * lvs[1])
+                    n += 1
+                }
+                lastLog304 = "📣 勇者\(hi + 1) 用「嘲諷」，半徑\(45 + 5 * lvs[1])內 "
+                    + "\(n) 名敵人強制攻擊佢維持10秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "📣嘲諷")
+                return true
+            }
+            if lvs[3] > 0 && cds[3] <= 0
+                && heroes[hi].undyingAuraLeft306 <= 0 {
+                heroes[hi].skillCds305[3] = Double(max(1, 85 - 5 * lvs[3]))
+                heroes[hi].undyingAuraLeft306 = Double(35 + 5 * lvs[3])
+                lastLog304 = "🛡️ 勇者\(hi + 1) 用「不滅聖盾」，半徑50勇者減傷"
+                    + "\(5 + 5 * lvs[3])%維持\(35 + 5 * lvs[3])秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "🛡️不滅聖盾")
+                return true
+            }
+            return false
+        }
+        if job == 2 { // 弓手:弱點>疾風步>千箭,連射被動普攻觸發
+            if lvs[1] > 0 && cds[1] <= 0 {
+                heroes[hi].skillCds305[1] = 5
+                let dmg = max(1, atk * (110 + 10 * lvs[1]) / 100) * 2
+                lastLog304 = "🎯 勇者\(hi + 1) 用「弱點射擊」（暴擊），造成 \(dmg) 傷害！"
+                addFloat305(x: tx, y: ty - 0.06,
+                            text: "弱點 \(dmg)", crit: true)
+                _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                return true
+            }
+            if lvs[2] > 0 && cds[2] <= 0 && heroes[hi].galeLeft306 <= 0 {
+                heroes[hi].skillCds305[2] = Double(max(5, 90 - 5 * lvs[2]))
+                heroes[hi].galeAtkPct306 = 20 + 10 * lvs[2]
+                heroes[hi].galeMovePct306 = 30 + 10 * lvs[2]
+                heroes[hi].galeLeft306 = 60
+                lastLog304 = "💨 勇者\(hi + 1) 用「疾風步」，攻速+"
+                    + "\(heroes[hi].galeAtkPct306)%、移速+"
+                    + "\(heroes[hi].galeMovePct306)%，維持60秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "💨疾風步")
+                return true
+            }
+            if lvs[3] > 0 && cds[3] <= 0 {
+                heroes[hi].skillCds305[3] = Double(max(1, 10 - lvs[3]))
+                let victims = mons.filter {
+                    hypot($0.x - tx, $0.y - ty) <= radius306(50)
+                }.map { $0.id }
+                var killed = 0
+                var mainDmg = 0
+                for vid in victims {
+                    let (dmg, crit) = pctDmg(50 + 30 * lvs[3])
+                    if vid == targetId { mainDmg = dmg }
+                    if let vi = mons.firstIndex(where: { $0.id == vid }) {
+                        addFloat305(x: mons[vi].x, y: mons[vi].y - 0.06,
+                                    text: "🎯\(dmg)", crit: crit)
+                    }
+                    if damageMon305(hi: hi, monId: vid, dmg: dmg) {
+                        killed += 1
+                    }
+                }
+                lastLog304 = "🎯 勇者\(hi + 1) 用「千箭齊發」，半徑50範圍內"
+                    + "所有目標受 \(mainDmg) 傷害"
+                    + "\(killed > 0 ? "，擊殺 \(killed) 隻！" : "！")"
+                return true
+            }
+            return false
+        }
+        if job == 4 { // 牧師:治療>祝福>神聖復活>聖光爆發,跟Android
+            if lvs[0] > 0 && cds[0] <= 0 {
+                // 半徑25內血%最低者,同%絕對值低優先,跟Android
+                var healTarget: Int? = nil
+                for qi in heroes.indices
+                where heroes[qi].hp < heroes[qi].maxHp
+                    && hypot(heroes[qi].x - heroes[hi].x,
+                             heroes[qi].y - heroes[hi].y) <= radius306(25) {
+                    if let cur = healTarget {
+                        let a = heroes[qi].hp * heroes[cur].maxHp
+                        let b = heroes[cur].hp * heroes[qi].maxHp
+                        if a < b || (a == b && heroes[qi].hp < heroes[cur].hp) {
+                            healTarget = qi
+                        }
+                    } else { healTarget = qi }
+                }
+                if let qi = healTarget {
+                    heroes[hi].skillCds305[0] = Double(max(1, 11 - 2 * lvs[0]))
+                    let crit = critRoll305()
+                    var heal = max(1, atk * (135 + 15 * lvs[0]) / 100)
+                    if crit { heal *= 2 }
+                    heroes[qi].hp = min(heroes[qi].maxHp,
+                                        heroes[qi].hp + Double(heal))
+                    lastLog304 = "💚 勇者\(hi + 1) 用「治療術」"
+                        + "\(crit ? "（暴擊）" : "")，回復勇者\(qi + 1) \(heal) 生命。"
+                    addFloat305(x: heroes[qi].x, y: heroes[qi].y - 0.06,
+                                text: "💚+\(heal)", crit: crit)
+                    return true
+                }
+            }
+            if lvs[1] > 0 && cds[1] <= 0
+                && heroes[hi].blessingLeft306 <= 0 {
+                heroes[hi].skillCds305[1] = 140
+                let flat = atk * (30 + 5 * lvs[1]) / 100
+                let dur = Double(115 + 5 * lvs[1])
+                for qi in heroes.indices
+                where hypot(heroes[qi].x - heroes[hi].x,
+                            heroes[qi].y - heroes[hi].y) <= radius306(15) {
+                    heroes[qi].blessingFlat306 = flat
+                    heroes[qi].blessingLeft306 = dur
+                }
+                lastLog304 = "🌟 勇者\(hi + 1) 用「祝福」，半徑15勇者攻擊與防禦+"
+                    + "\(flat)維持\(115 + 5 * lvs[1])秒！"
+                addFloat305(x: heroes[hi].x, y: heroes[hi].y - 0.06,
+                            text: "🌟祝福")
+                return true
+            }
+            if lvs[3] > 0 && cds[3] <= 0 {
+                heroes[hi].skillCds305[3] = Double(max(1, 22 - 2 * lvs[3]))
+                let rad = radius306(Double(25 + 5 * lvs[3]))
+                let baseHeal = max(1, atk * (180 + 20 * lvs[3]) / 100)
+                var totalHeal = 0
+                for qi in heroes.indices
+                where hypot(heroes[qi].x - heroes[hi].x,
+                            heroes[qi].y - heroes[hi].y) <= rad {
+                    let crit = critRoll305() // 逐位獨立擲,跟Android
+                    let heal = crit ? baseHeal * 2 : baseHeal
+                    let before = heroes[qi].hp
+                    heroes[qi].hp = min(heroes[qi].maxHp,
+                                        heroes[qi].hp + Double(heal))
+                    totalHeal += Int(heroes[qi].hp - before)
+                    heroes[qi].energy = min(
+                        Double(heroes[qi].maxEnergy304),
+                        heroes[qi].energy + 10)
+                    addFloat305(x: heroes[qi].x, y: heroes[qi].y - 0.06,
+                                text: "👼+\(heal)", crit: crit)
+                }
+                let victims = mons.filter {
+                    hypot($0.x - heroes[hi].x, $0.y - heroes[hi].y) <= rad
+                }.map { $0.id }
+                var mainDmg = 0
+                for vid in victims {
+                    let (dmg, crit) = pctDmg(130 + 20 * lvs[3])
+                    if vid == targetId { mainDmg = dmg }
+                    if let vi = mons.firstIndex(where: { $0.id == vid }) {
+                        addFloat305(x: mons[vi].x, y: mons[vi].y - 0.06,
+                                    text: "👼\(dmg)", crit: crit)
+                    }
+                    _ = damageMon305(hi: hi, monId: vid, dmg: dmg)
+                }
+                lastLog304 = "👼 勇者\(hi + 1) 用「神聖復活術」，友方逐位回復 "
+                    + "\(baseHeal) 血及10精力（實際總回復 \(totalHeal)），敵方 "
+                    + "\(victims.count) 隻怪受 \(mainDmg) 傷害！"
+                return true
+            }
+            if lvs[2] > 0 && cds[2] <= 0 {
+                heroes[hi].skillCds305[2] = 4
+                let (dmg, crit) = pctDmg(100 + 20 * lvs[2])
+                applyAtkDown306(targetId, 30 + (lvs[2] - 1))
+                lastLog304 = "☀️ 勇者\(hi + 1) 用「聖光爆發」"
+                    + "\(crit ? "（暴擊）" : "")，造成 \(dmg) 傷害，"
+                    + "目標攻擊力-\(30 + (lvs[2] - 1))%維持10秒！"
+                addFloat305(x: tx, y: ty - 0.06,
+                            text: "☀️\(dmg)", crit: crit)
+                _ = damageMon305(hi: hi, monId: targetId, dmg: dmg)
+                return true
+            }
+            return false
         }
         if job == 3 { // 法師:魔力涌動>火球>冰箭>隕石,跟Android次序
             if lvs[2] > 0 && cds[2] <= 0 && heroes[hi].buffLeft305 <= 0 {
@@ -831,9 +1116,45 @@ struct TownView: View {
         let dt = 0.1
         tickCount289 += 1
         for i in mons.indices {
-            mons[i].wander += Double.random(in: -0.25...0.25)
-            mons[i].x = min(max(mons[i].x + cos(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
-            mons[i].y = min(max(mons[i].y + sin(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
+            mons[i].tauntLeft306 = max(0, mons[i].tauntLeft306 - dt)
+            mons[i].atkDownLeft306 = max(0, mons[i].atkDownLeft306 - dt)
+            if mons[i].atkDownLeft306 <= 0 { mons[i].atkDownPct306 = 0 }
+            if mons[i].tauntLeft306 > 0 && mons[i].tauntHero306 >= 0
+                && mons[i].tauntHero306 < heroes.count
+                && heroes[mons[i].tauntHero306].state304 == "hunt" {
+                // 嘲諷:強制行向施展騎士,跟Android強制攻擊
+                let th = heroes[mons[i].tauntHero306]
+                let dx = th.x - mons[i].x
+                let dy = th.y - mons[i].y
+                let d = hypot(dx, dy)
+                if d > 0.07 {
+                    mons[i].x = min(max(mons[i].x + dx / d * 0.05 * dt, 0.06), 0.94)
+                    mons[i].y = min(max(mons[i].y + dy / d * 0.05 * dt, 0.06), 0.94)
+                }
+            } else {
+                mons[i].wander += Double.random(in: -0.25...0.25)
+                mons[i].x = min(max(mons[i].x + cos(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
+                mons[i].y = min(max(mons[i].y + sin(mons[i].wander) * 0.02 * dt, 0.06), 0.94)
+            }
+        }
+        // 不滅聖盾光環:半徑50內自動上減傷,出範圍即冇,跟Android
+        for hi in heroes.indices {
+            heroes[hi].holyLeft306 = max(0, heroes[hi].holyLeft306 - dt)
+            heroes[hi].blessingLeft306 = max(0, heroes[hi].blessingLeft306 - dt)
+            heroes[hi].galeLeft306 = max(0, heroes[hi].galeLeft306 - dt)
+            heroes[hi].undyingAuraLeft306 = max(0, heroes[hi].undyingAuraLeft306 - dt)
+            var bestReduce = 0
+            for ki in heroes.indices
+            where heroes[ki].job305 == 1
+                && heroes[ki].undyingAuraLeft306 > 0
+                && heroes[ki].skillLvs305[3] > 0
+                && hypot(heroes[hi].x - heroes[ki].x,
+                         heroes[hi].y - heroes[ki].y) <= 50.0 / 410 {
+                bestReduce = max(bestReduce,
+                                 5 + 5 * heroes[ki].skillLvs305[3])
+            }
+            heroes[hi].undyingReduce306 = bestReduce
+            heroes[hi].undyingLeft306 = bestReduce > 0 ? 1 : 0
         }
         // 浮字上升消失
         for i in floats305.indices {
@@ -928,7 +1249,7 @@ struct TownView: View {
             } else {
                 heroes[hi].moving289 = false
                 if heroes[hi].atkCd <= 0 {
-                    heroes[hi].atkCd = 1.0
+                    heroes[hi].atkCd = heroes[hi].galeLeft306 > 0 ? 1.0 / (1 + Double(heroes[hi].galeAtkPct306) / 100) : 1.0
                     // 每攻擊3下扣1精力
                     heroes[hi].atkCount304 += 1
                     if heroes[hi].atkCount304 >= 3 {
@@ -943,19 +1264,55 @@ struct TownView: View {
                         var dmg = max(1, heroes[hi].effAtk305
                                       + Int.random(in: -2...3))
                         if crit { dmg *= 2 }
+                        // 連射被動:普攻觸發額外傷害,獨立擲暴
+                        if heroes[hi].job305 == 2
+                            && heroes[hi].skillLvs305[0] > 0
+                            && Int.random(in: 0..<100)
+                                < 30 + 10 * heroes[hi].skillLvs305[0] {
+                            let lvM = heroes[hi].skillLvs305[0]
+                            var extra = max(1, heroes[hi].effAtk305
+                                            * (115 + 5 * lvM) / 100)
+                            let mCrit = critRoll305()
+                            if mCrit { extra *= 2 }
+                            dmg += extra
+                            lastLog304 = "🏹 勇者\(hi + 1) 普攻觸發「連射」"
+                                + "\(mCrit ? "（暴擊）" : "")，額外造成 \(extra) 傷害！"
+                            addFloat305(x: target.x, y: target.y - 0.10,
+                                        text: "連射 \(extra)", crit: mCrit)
+                        }
                         addFloat305(x: target.x, y: target.y - 0.06,
                                     text: "\(dmg)", crit: crit)
                         _ = damageMon305(hi: hi, monId: target.id,
                                          dmg: dmg)
                     }
                     if let mi = mons.firstIndex(where: { $0.id == target.id }) {
-                        // 野怪反擊:max(1,攻+隨機0-4-防)
+                        // 野怪反擊:max(1,攻+隨機0-4-防);嘲諷期間
+                        // 強制打施展騎士;降攻/聖光/不滅減傷乘算
+                        var victim = hi
+                        if mons[mi].tauntLeft306 > 0
+                            && mons[mi].tauntHero306 >= 0
+                            && mons[mi].tauntHero306 < heroes.count
+                            && heroes[mons[mi].tauntHero306].state304 == "hunt" {
+                            victim = mons[mi].tauntHero306
+                        }
                         let monAtk = [4, 7, 10, 14][mons[mi].tier304]
-                        let taken = max(1, monAtk
+                        var taken = max(1, monAtk
                                         + Int.random(in: 0...4)
-                                        - heroes[hi].def)
-                        heroes[hi].hp = max(1, heroes[hi].hp
-                                            - Double(taken))
+                                        - heroes[victim].effDef306)
+                        if mons[mi].atkDownLeft306 > 0 {
+                            taken = max(1, taken
+                                        * (100 - mons[mi].atkDownPct306) / 100)
+                        }
+                        if heroes[victim].holyLeft306 > 0 {
+                            taken = max(1, taken
+                                        * (100 - heroes[victim].holyReduce306) / 100)
+                        }
+                        if heroes[victim].undyingLeft306 > 0 {
+                            taken = max(1, taken
+                                        * (100 - heroes[victim].undyingReduce306) / 100)
+                        }
+                        heroes[victim].hp = max(1, heroes[victim].hp
+                                                - Double(taken))
                     }
                 }
             }
