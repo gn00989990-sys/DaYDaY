@@ -356,6 +356,7 @@ struct AppSettings: Codable, Equatable {
     var referralLastReport: String = ""             // yyyy-MM-dd
     var referralMyDays: [String] = []               // 已上報日子
     var deviceFallbackId: String = ""               // identifierForVendor 攞唔到先用
+    var pinchSensitivity291: Double = 1             // v1-291 放大縮細靈敏度 0.5...2.0,1=舊觸感
 }
 
 // Backward-compatible decoding: old saved data (pre v1-46) lacks new keys.
@@ -373,7 +374,7 @@ extension AppSettings {
              backgroundImageAlpha, shiftAlarms, pageBackgrounds, bgShareAll,
              bgRandomTheme, referralEnteredCode, referralCodeRegistered,
              referralCodeRecovered, referralLastReport, referralMyDays,
-             deviceFallbackId
+             deviceFallbackId, pinchSensitivity291
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -422,6 +423,7 @@ extension AppSettings {
         referralLastReport = try c.decodeIfPresent(String.self, forKey: .referralLastReport) ?? d.referralLastReport
         referralMyDays = try c.decodeIfPresent([String].self, forKey: .referralMyDays) ?? d.referralMyDays
         deviceFallbackId = try c.decodeIfPresent(String.self, forKey: .deviceFallbackId) ?? d.deviceFallbackId
+        pinchSensitivity291 = try c.decodeIfPresent(Double.self, forKey: .pinchSensitivity291) ?? d.pinchSensitivity291
         // v1-289 舊背景遷移：舊備份得 backgroundImageName/backgroundHex，
         // 主頁背景照用返，舊上載相入池做第一張，唔會唔見。
         if pageBackgrounds["home"] == nil {

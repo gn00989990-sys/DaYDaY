@@ -99,13 +99,9 @@ struct HomeSwitchBar289: View {
     @EnvironmentObject var store: Store
     @Binding var showMemo: Bool
     var body: some View {
+        // v1-291 紫色漩渦遊戲入口刪走(用戶:iOS唔加遊戲住,入口搬百寶袋2號),
+        // 月曆/備忘錄兩粒掣拉闊填滿成行
         HStack(spacing: 8) {
-            Text("🌀").font(.system(size: 20))
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(LinearGradient(
-                    colors: [Color(hex: "#7C3AED"), Color(hex: "#2563EB")],
-                    startPoint: .topLeading, endPoint: .bottomTrailing)))
-                .accessibilityHidden(true)
             pill289(title: store.t("calendar"), active: !showMemo) { showMemo = false }
             pill289(title: store.t("memo"), active: showMemo) { showMemo = true }
         }
@@ -357,13 +353,19 @@ struct CalendarView: View {
     }
 
     // v1-47 pinch: spread >1.25 zoom in a level, pinch <0.80 zoom out a level
+    // v1-291 靈敏度可調(設定>假期下面>多語言上面滑桿,0.5...2.0,預設1=舊觸感):
+    // 靈敏度愈高,門檻愈近1(輕輕縮就轉),跟手放大縮細幅度都放大;
+    // 愈低要縮得愈多先轉,唔易誤觸。門檻同視覺跟手一齊縮放,觸感一致。
     private var pinchGesture: some Gesture {
-        MagnificationGesture()
-            .onChanged { v in pinchScale = min(1.15, max(0.85, v)) }
+        let sens291 = min(max(settings.pinchSensitivity291, 0.5), 2.0)
+        return MagnificationGesture()
+            .onChanged { v in
+                pinchScale = min(1.20, max(0.80, 1 + (v - 1) * sens291))
+            }
             .onEnded { v in
                 pinchScale = 1
-                if v > 1.25 { zoomIn() }
-                else if v < 0.80 { zoomOut() }
+                if v > 1 + 0.25 / sens291 { zoomIn() }
+                else if v < 1 - 0.20 / sens291 { zoomOut() }
             }
     }
     // v1-289 分享截圖:等選單收埋先截window,唔好截埋選單;

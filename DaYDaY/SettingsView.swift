@@ -28,6 +28,7 @@ struct SettingsView: View {
     @AppStorage("dayday.fakeAdLastShown") private var fakeAdLastShown = 0.0
     @State private var cloudBusy = false
     @State private var cloudRefresh = 0
+    @State private var confirmDisconnect291: CloudProvider? = nil // v1-291 中斷二次確認
     @State private var showTestModeInfo = false
 
     private let presetTrios: [[String]] = [
@@ -93,6 +94,24 @@ struct SettingsView: View {
                         settingsButton288(holidayLabel288, colors: ["#A7F3D0", "#34D399"]) {
                             HolidaySettingsView()
                         }
+                        // v1-291 放大縮細靈敏度(用戶指定位置:假期下面、多語言上面)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("🤏 放大縮細靈敏度").bold()
+                                Spacer()
+                                Text("\(Int((store.data.settings.pinchSensitivity291 * 100).rounded()))%")
+                                    .foregroundColor(.secondary)
+                                Button("重置") { store.data.settings.pinchSensitivity291 = 1 }
+                                    .font(.caption)
+                            }
+                            Slider(value: $store.data.settings.pinchSensitivity291,
+                                   in: 0.5...2.0, step: 0.05)
+                            Text("100% 係原本觸感；調高輕輕縮就轉月曆／年曆，調低要縮多啲先轉，唔易誤觸。調完返月曆即刻試縮放。")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 12)
+                        .background(Color.white.opacity(0.85))
+                        .clipShape(RoundedRectangle(cornerRadius: 22))
                         settingsButton288(languageLabel288, colors: ["#BFDBFE", "#60A5FA"]) {
                             List { languageSection288 }.homeList288()
                                 .navigationTitle("🌐 多語言")
@@ -109,7 +128,7 @@ struct SettingsView: View {
                         HStack(alignment: .bottom) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("關於").bold()
-                                Text("現在使用版本 V1-289").foregroundColor(.secondary)
+                                Text("現在使用版本 V1-291").foregroundColor(.secondary)
                             }
                             Spacer()
                             Button("返回主頁") { dismiss288() }
@@ -275,7 +294,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.290").foregroundColor(.secondary)
+            Text("現在使用版本 1.291").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -290,8 +309,12 @@ struct SettingsView: View {
                 Spacer()
                 Text(connected ? "已連接" : "未連接").foregroundColor(.secondary)
             }
-            HStack(spacing: 14) {
+            // v1-291 四粒掣以前逼一行,中斷貼住重新連接,誤撳即刻登出
+            // 又冇確認。分兩行:上載/下載一行,重新連接/中斷一行,
+            // 中斷要二次確認先真係斷。
+            VStack(alignment: .leading, spacing: 10) {
                 if connected {
+                  HStack(spacing: 18) {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
                     Button("下載還原") { cloudAction {
                         // v1-288 還原前守衛token+寫即時狀態,還原後驗證
@@ -316,9 +339,12 @@ struct SettingsView: View {
                         }
                         return "下載咗但還原失敗：檔案唔啱，本機資料冇郁"
                     } }
+                  }
+                  HStack(spacing: 18) {
                     // v1-285 登入過期唔使中斷再連:直接重新連接,狀態唔彈走
                     Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
-                    Button("中斷", role: .destructive) { CloudSync.shared.disconnect(provider); cloudRefresh += 1 }
+                    Button("中斷", role: .destructive) { confirmDisconnect291 = provider }
+                  }
                 } else {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
                 }
@@ -330,6 +356,20 @@ struct SettingsView: View {
                 Text("最近錯誤：\(CloudSync.shared.lastError286(provider))")
                     .font(.caption2).foregroundColor(.red)
             }
+        }
+        .confirmationDialog("中斷 \(provider.displayName) 連接？",
+                            isPresented: Binding(
+                                get: { confirmDisconnect291 == provider },
+                                set: { if !$0 { confirmDisconnect291 = nil } }),
+                            titleVisibility: .visible) {
+            Button("中斷連接", role: .destructive) {
+                CloudSync.shared.disconnect(provider)
+                confirmDisconnect291 = nil
+                cloudRefresh += 1
+            }
+            Button("取消", role: .cancel) { confirmDisconnect291 = nil }
+        } message: {
+            Text("中斷之後要重新登入先再上載／下載，雲端備份唔會刪。")
         } // v1-277 刪.id(cloudRefresh):identity變會令List行重置彈返未登入位
     }
     private func cloudAction(_ work: @escaping () async throws -> String) {
@@ -337,7 +377,10 @@ struct SettingsView: View {
         Task { @MainActor in
             do { message = try await work() }
             catch CloudSyncError.cancelled { message = "已取消連接，登入狀態保留。" }
-            catch { message = error.localizedDescription }
+            catch {
+                // v1-291 失敗唔登出:訊息寫明連接保留,詳細步驟睇狀態行
+                message = "\(error.localizedDescription)\n連接保留，冇登出。詳細步驟見雲端狀態行。"
+            }
             cloudBusy = false; cloudRefresh += 1
         }
     }
@@ -348,7 +391,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.290").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.291").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -829,7 +872,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.290",
+            "app_version": "iOS 1.291",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
@@ -923,6 +966,7 @@ struct DeveloperPanelView: View {
     @Environment(\.dismiss) var dismiss
     @State private var showBaibao = false
     @State private var showFluoro = false
+    @State private var showTown291 = false // v1-291 城鎮入口搬百寶袋2號
     @State private var notice = ""
 
     var body: some View {
@@ -963,21 +1007,30 @@ struct DeveloperPanelView: View {
             }
             .sheet(isPresented: $showBaibao) { baibaoSheet }
             .sheet(isPresented: $showFluoro) { fluoroSheet }
+            // v1-291 城鎮淨係百寶袋2號入到,普通用戶月曆/縮放都入唔到
+            .fullScreenCover(isPresented: $showTown291) {
+                TownView(onExit287: { showTown291 = false })
+            }
         }
     }
 
-    /// 百寶袋: 10 numbered slots; #1 螢光筆, the rest 未設定.
+    /// 百寶袋: 10 numbered slots; #1 螢光筆, #2 城鎮遊戲(v1-291), the rest 未設定.
     private var baibaoSheet: some View {
         NavigationStack {
             VStack(spacing: 12) {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
                           spacing: 10) {
                     ForEach(1...10, id: \.self) { n in
-                        Button(n == 1 ? "1 螢光筆" : "\(n)") {
+                        Button(n == 1 ? "1 螢光筆" : (n == 2 ? "2 城鎮遊戲" : "\(n)")) {
                             if n == 1 {
                                 showBaibao = false
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                                     showFluoro = true
+                                }
+                            } else if n == 2 {
+                                showBaibao = false
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                    showTown291 = true
                                 }
                             } else {
                                 notice = "未設定"

@@ -255,18 +255,39 @@ final class CloudSync {
 
     /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
     func uploadBackup(_ data: Data, to provider: CloudProvider) async throws {
-        guard !data.isEmpty else {
+        guard data.count > 2 else {
+            noteStatus287(provider, "上載拒絕:備份係空檔,唔覆蓋雲端,連接保留")
             throw CloudSyncError.invalidResponse("empty backup, upload refused")
-        } // v1-277 空檔唔俾覆蓋雲端
+        } // v1-277 空檔唔俾覆蓋雲端;v1-291 近空都拒絕
         // v1-286 唔再自動彈登入(v285嗰招實機次次斷):過期就明報,
         // 用戶撳重新連接,登入狀態保留唔刪token。
+        // v1-291 上載以前冇401重試(下載有):access俾伺服器拒絕
+        // 就即刻失敗,而家同下載一樣強制refresh一次再試;
+        // 任何失敗都寫明步驟+錯誤碼,token保留唔登出。
         noteStatus287(provider, "上載開始 \(diag289(provider))")
-        let access = try await validAccessToken(provider)
-        switch provider {
-        case .googleDrive: try await driveUpload(data, accessToken: access)
-        case .dropbox: try await dropboxUpload(data, accessToken: access)
+        do {
+            var access = try await validAccessToken(provider)
+            noteStatus287(provider, "上載:access token可用,傳送備份檔")
+            do {
+                switch provider {
+                case .googleDrive: try await driveUpload(data, accessToken: access)
+                case .dropbox: try await dropboxUpload(data, accessToken: access)
+                }
+            } catch CloudSyncError.http(401, _) {
+                noteStatus287(provider, "上載俾伺服器拒絕(401),強制refresh再試一次")
+                access = try await forceRefresh286(provider)
+                switch provider {
+                case .googleDrive: try await driveUpload(data, accessToken: access)
+                case .dropbox: try await dropboxUpload(data, accessToken: access)
+                }
+            }
+        } catch {
+            noteStatus287(provider, "上載失敗,連接保留唔登出:\(error.localizedDescription) \(diag289(provider))")
+            noteError286(provider, "upload: \(error.localizedDescription)")
+            throw error
         }
         noteStatus287(provider, "上載成功 \(diag289(provider))")
+        noteError286(provider, "")
         UserDefaults.standard.set(Date().timeIntervalSince1970,
                                   forKey: "dayday.cloud.lastUpload.\(provider.rawValue)")
     }
@@ -279,9 +300,18 @@ final class CloudSync {
         // 登入已過期,token保留,用戶撳重新連接先登入。
         // v1-287 每步寫即時狀態,唔再靠估邊步斷。
         noteStatus287(provider, "下載開始:連接=\(isConnected(provider) ? "已連接" : "未連接") refresh=\(load(provider)?.refreshToken == nil ? "無" : "有") \(diag289(provider))")
-        let access = try await validAccessToken(provider)
+        let access: String
+        do {
+            access = try await validAccessToken(provider)
+        } catch {
+            // v1-291 失敗寫明步驟,token保留唔登出,唔好淨係話未登入
+            noteStatus287(provider, "下載失敗(拎access token嗰步),連接保留唔登出:\(error.localizedDescription) \(diag289(provider))")
+            noteError286(provider, "download token: \(error.localizedDescription)")
+            throw error
+        }
         noteStatus287(provider, "下載:access token可用,搵備份檔")
         var found: [Data] = []
+        var lastError291: Error? = nil // v1-291 逐份記低錯誤,唔好吞咗
         var access285 = access
         var retried285 = false
         for name in [CloudConfig.androidBackupFileName, CloudConfig.backupFileName] {
@@ -296,7 +326,13 @@ final class CloudSync {
                 // v1-286 401先強制refresh一次再試,唔彈登入唔刪token;
                 // refresh都唔得先報登入已過期。
                 retried285 = true
-                access285 = try await forceRefresh286(provider)
+                do {
+                    access285 = try await forceRefresh286(provider)
+                } catch {
+                    lastError291 = error
+                    noteStatus287(provider, "下載401後refresh失敗,連接保留唔登出:\(error.localizedDescription)")
+                    continue
+                }
                 do {
                     switch provider {
                     case .googleDrive:
@@ -305,15 +341,24 @@ final class CloudSync {
                         found.append(try await dropboxDownload(accessToken: access285, name: name))
                     }
                 } catch CloudSyncError.backupNotFound { continue }
+                  catch { lastError291 = error; continue }
             } catch CloudSyncError.backupNotFound {
                 continue
             } catch {
-                if found.isEmpty && name == CloudConfig.backupFileName { throw error }
-                continue // v1-277 第一份出錯試第二份,兩份都錯先報
+                // v1-291 以前第一份出錯靜靜吞咗試第二份,兩份都錯
+                // 先報第二份,影相查唔到真因。依家逐份寫狀態記低。
+                lastError291 = error
+                noteStatus287(provider, "下載\(name)失敗,試另一份:\(error.localizedDescription)")
+                continue
             }
         }
         guard !found.isEmpty else {
-            noteStatus287(provider, "下載失敗:搵唔到備份檔(404)")
+            if let lastError291 {
+                noteStatus287(provider, "下載失敗,連接保留唔登出:\(lastError291.localizedDescription) \(diag289(provider))")
+                noteError286(provider, "download: \(lastError291.localizedDescription)")
+                throw lastError291
+            }
+            noteStatus287(provider, "下載失敗:搵唔到備份檔(404),連接保留")
             throw CloudSyncError.backupNotFound(provider)
         }
         noteStatus287(provider, "下載成功:\(found.count)份備份,揀最新還原")
@@ -696,8 +741,24 @@ final class CloudSync {
             throw CloudSyncError.invalidResponse("not HTTP")
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw CloudSyncError.http(http.statusCode,
-                                      String(decoding: data, as: UTF8.self))
+            // v1-291 抽伺服器錯誤摘要(Google error.message /
+            // Dropbox error_summary / OAuth error_description),
+            // 狀態行一眼睇到邊步邊個碼,唔使估。唔含token。
+            var detail291 = String(decoding: data, as: UTF8.self)
+            if let obj = (try? JSONSerialization.jsonObject(with: data))
+                as? [String: Any] {
+                if let summary = obj["error_summary"] as? String {
+                    detail291 = summary
+                } else if let err = obj["error"] as? [String: Any],
+                          let msg = err["message"] as? String {
+                    detail291 = msg
+                } else if let desc = obj["error_description"] as? String {
+                    detail291 = desc
+                } else if let err = obj["error"] as? String {
+                    detail291 = err
+                }
+            }
+            throw CloudSyncError.http(http.statusCode, detail291)
         }
         return data
     }
