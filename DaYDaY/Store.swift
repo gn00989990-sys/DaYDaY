@@ -49,14 +49,24 @@ final class Store: ObservableObject {
         // v1-276 Android檔(dayday-ios-backup.json,backup.json內容):
         // {app:"DaYDaY",prefs:{key:{t,v}}} 轉換入iOS月曆資料。
         // 以前iOS淨識讀自己格式,Android上載咩都拉唔到,係真兇。
+        // v1-285 下載還原唔好冚走本機背景相:Android備份冇iOS背景檔,
+        // 以前一還原 backgroundImageName 變空,背景即刻冇咗。
+        let keepBgName = data.settings.backgroundImageName
+        let keepBgAlpha = data.settings.backgroundImageAlpha
         if let converted = Self.convertAndroidBackup276(raw) {
             data = converted
+            data.settings.backgroundImageName = keepBgName
+            data.settings.backgroundImageAlpha = keepBgAlpha
             rescheduleAll()
             return true
         }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        guard let decoded = try? dec.decode(AppData.self, from: raw) else { return false }
+        guard var decoded = try? dec.decode(AppData.self, from: raw) else { return false }
+        if decoded.settings.backgroundImageName.isEmpty {
+            decoded.settings.backgroundImageName = keepBgName
+            decoded.settings.backgroundImageAlpha = keepBgAlpha
+        }
         data = decoded
         rescheduleAll()
         return true
@@ -268,7 +278,10 @@ final class Store: ObservableObject {
         data.settings.autoTextColor ? background.readableTextColor : .white
     }
     var allShiftNames: [String] {
-        var names = data.settings.sequence
+        // v1-285 循環序列有重複(A,A,P,P,N,N,N,O,O)係正常排法,
+        // 但班次名單唔可以重複出現:去重保序,設定/圖例/鬧鐘共用。
+        var names: [String] = []
+        for n in data.settings.sequence where !names.contains(n) { names.append(n) }
         for cs in data.settings.customShifts where !names.contains(cs.name) { names.append(cs.name) }
         return names
     }

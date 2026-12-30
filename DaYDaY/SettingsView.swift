@@ -74,7 +74,7 @@ struct SettingsView: View {
                 }
                 Section("關於") {
                     Text("DaYDaY 班表月曆 iOS")
-                    Text("現在使用版本 1.277（對齊 Android v1-277）").foregroundColor(.secondary)
+                    Text("現在使用版本 1.285（對齊 Android v1-285）").foregroundColor(.secondary)
                     if store.data.settings.testModeFree {
                         Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
                     }
@@ -125,6 +125,8 @@ struct SettingsView: View {
                 if connected {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
                     Button("下載還原") { cloudAction { let raw = try await CloudSync.shared.downloadBackup(from: provider); return store.importData(raw) ? "已由 \(provider.displayName) 還原" : "下載咗但還原失敗：檔案唔啱" } }
+                    // v1-285 登入過期唔使中斷再連:直接重新連接,狀態唔彈走
+                    Button("重新連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已重新連接 \(provider.displayName)" } }
                     Button("中斷", role: .destructive) { CloudSync.shared.disconnect(provider); cloudRefresh += 1 }
                 } else {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
@@ -148,7 +150,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.277").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.285").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -180,7 +182,8 @@ struct SettingsView: View {
                 // Only shifts in the sequence are shown; unused default
                 // shifts stay hidden. Defaults can be renamed (max 2
                 // characters) and recoloured, but not deleted.
-                ForEach(store.data.settings.sequence, id: \.self) { name in
+                // v1-285 循環重複(A,A,P,P…)唔好重複出班次行:用去重名單
+                ForEach(store.allShiftNames.filter { store.data.settings.sequence.contains($0) }, id: \.self) { name in
                     HStack {
                         TextField(name, text: displayNameBinding(name))
                             .frame(width: 72)

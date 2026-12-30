@@ -124,7 +124,8 @@ final class CloudSync {
         let access: String
         do { access = try await validAccessToken(provider) }
         catch CloudSyncError.needsReconnect {
-            try await connect(provider)
+            do { try await connect(provider) }
+            catch { throw CloudSyncError.needsReconnect(provider) }
             access = try await validAccessToken(provider)
         }
         switch provider {
@@ -139,22 +140,42 @@ final class CloudSync {
     /// v1-276 兩份都試(Android檔+iOS檔),揀exportedAt較新嗰份;
     /// 兩份都冇先報搵唔到。
     func downloadBackup(from provider: CloudProvider) async throws -> Data {
-        // v1-277 登入過期唔好即刻彈返未登入:自動重新連接一次再下載
+        // v1-285 一撳下載自動斷連修:登入過期先試refresh,唔得先
+        // 重新連接一次;連接失敗/取消都唔刪token、唔彈返未連接,
+        // 報返「登入已過期」等用戶撳重新連接,狀態保留已連接。
         let access: String
         do { access = try await validAccessToken(provider) }
         catch CloudSyncError.needsReconnect {
-            try await connect(provider)
+            do { try await connect(provider) }
+            catch { throw CloudSyncError.needsReconnect(provider) }
             access = try await validAccessToken(provider)
         }
         var found: [Data] = []
+        var access285 = access
+        var retried285 = false
         for name in [CloudConfig.androidBackupFileName, CloudConfig.backupFileName] {
             do {
                 switch provider {
                 case .googleDrive:
-                    found.append(try await driveDownload(accessToken: access, name: name))
+                    found.append(try await driveDownload(accessToken: access285, name: name))
                 case .dropbox:
-                    found.append(try await dropboxDownload(accessToken: access, name: name))
+                    found.append(try await dropboxDownload(accessToken: access285, name: name))
                 }
+            } catch CloudSyncError.http(401, _) where !retried285 {
+                // v1-285 token俾伺服器拒(401):重新連接一次再試同一份,
+                // 唔好即刻當斷連。連接唔到就報過期,token保留。
+                retried285 = true
+                do { try await connect(provider) }
+                catch { throw CloudSyncError.needsReconnect(provider) }
+                access285 = try await validAccessToken(provider)
+                do {
+                    switch provider {
+                    case .googleDrive:
+                        found.append(try await driveDownload(accessToken: access285, name: name))
+                    case .dropbox:
+                        found.append(try await dropboxDownload(accessToken: access285, name: name))
+                    }
+                } catch CloudSyncError.backupNotFound { continue }
             } catch CloudSyncError.backupNotFound {
                 continue
             } catch {

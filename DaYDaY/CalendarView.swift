@@ -58,6 +58,7 @@ struct CalendarView: View {
     @State private var highlightShift: String? = nil
     @State private var pinchScale: CGFloat = 1
     @State private var didInitMode = false
+    @State private var monthSlide285 = 1 // v1-285 月份換頁方向(1下月/-1上月)
     @State private var showSearch = false
     @State private var showVoice = false
     @State private var shareItem: ShareItem? = nil
@@ -107,20 +108,49 @@ struct CalendarView: View {
                     case .today: todayView
                     case .week: weekView
                     case .month: monthView
+                        // v1-285 月份換頁滑動效果:下月由右入、上月由左入,
+                        // 唔再成頁即刻轉。id跟月份先有入/出轉場。
+                        .id(month)
+                        .transition(.asymmetric(
+                            insertion: .move(edge: monthSlide285 >= 0 ? .trailing : .leading)
+                                .combined(with: .opacity),
+                            removal: .move(edge: monthSlide285 >= 0 ? .leading : .trailing)
+                                .combined(with: .opacity)))
                     case .year: yearView
                     }
                 }
+                .clipped()
                 .scaleEffect(pinchScale)
+                .animation(.easeInOut(duration: 0.32), value: month)
                 .animation(.easeInOut(duration: 0.25), value: mode)
                 if mode == .month { monthAffairs }
                 Spacer(minLength: 0)
             }
-            .background(Color(hex: settings.backgroundHex).opacity(
-                // v1-276 有背景相嗰陣底色跟相不透明度變透,唔再實色遮死張相
-                settings.backgroundImageName.isEmpty
-                    ? max(0.2, min(settings.homeAlpha, 1))
-                    : max(0.05, min(settings.homeAlpha, 1)
-                        * (1 - min(max(settings.backgroundImageAlpha, 0), 1)))))
+            .background {
+                // v1-285 背景圖層真兇:背景相以前淨放喺 TabView 後面,
+                // TabView/NavigationStack 實色底遮死咗,所以揀咗相都冇。
+                // 而家背景相直接做月曆頁最底層(內容下面、TabView上面),
+                // 上面再加一層半透底色調深淺,格仔照舊透到相。
+                ZStack {
+                    Color(hex: settings.backgroundHex)
+                    if let url = store.backgroundImageURL,
+                       let img = UIImage(contentsOfFile: url.path) {
+                        GeometryReader { geo in
+                            Image(uiImage: img).resizable().scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .clipped()
+                                .opacity(min(max(settings.backgroundImageAlpha, 0), 1))
+                        }
+                    }
+                    Color(hex: settings.backgroundHex).opacity(
+                        settings.backgroundImageName.isEmpty
+                            ? max(0.2, min(settings.homeAlpha, 1))
+                            : max(0.05, min(settings.homeAlpha, 1)
+                                * (1 - min(max(settings.backgroundImageAlpha, 0), 1))))
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
             .navigationBarHidden(true)
             .gesture(pinchGesture)
             .onAppear {
@@ -207,11 +237,15 @@ struct CalendarView: View {
         .padding(.horizontal)
     }
     private func step(_ n: Int) {
-        switch mode {
-        case .today: anchorDay = anchorDay.adding(days: n)
-        case .week: anchorDay = anchorDay.adding(days: 7 * n)
-        case .month: month = month.adding(months: n)
-        case .year: year += n
+        // v1-285 換頁有滑動效果(月份最明顯,其他模式跟方向淡入)
+        monthSlide285 = n
+        withAnimation(.easeInOut(duration: 0.32)) {
+            switch mode {
+            case .today: anchorDay = anchorDay.adding(days: n)
+            case .week: anchorDay = anchorDay.adding(days: 7 * n)
+            case .month: month = month.adding(months: n)
+            case .year: year += n
+            }
         }
     }
     private func goCurrent() {
@@ -274,8 +308,9 @@ struct CalendarView: View {
             .padding(.horizontal, 4)
         }
         .gesture(DragGesture(minimumDistance: 40).onEnded { v in
-            if v.translation.width < -40 { month = month.adding(months: 1) }
-            else if v.translation.width > 40 { month = month.adding(months: -1) }
+            // v1-285 左右掃換月都行滑動轉場,同箭嘴一致
+            if v.translation.width < -40 { step(1) }
+            else if v.translation.width > 40 { step(-1) }
         })
     }
 
