@@ -67,6 +67,11 @@ Android 唔經 Codemagic：Android 專案係手動 build（冇 Gradle），relea
       連接→上載→下載還原，試好先同用戶講有雲端同步
 
 ## 常見問題
+- **`environment -> integrations extra fields not permitted`／
+  `auth -> "integration" requires workflow -> integrations`**：
+  `integrations` 要放喺 workflow 層（同 `environment` 同級），
+  唔可以放入 `environment` 入面。已修正版 yaml 已經咁放，
+  用新版覆蓋 repo 根目錄嗰份再 push 就得，唔使改其他嘢
 - **搵唔到 scheme**：pack 已附 shared scheme
   （`DaYDaY.xcodeproj/xcshareddata/xcschemes/DaYDaY.xcscheme`），
   確保有 commit 上 repo

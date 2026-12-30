@@ -1,7 +1,23 @@
+## v1-276 對齊更新（2026-12-30）
+- 版本 marketing 1.276、build 132，Bundle ID `com.dayday.sang` 不變。icon換Android新DAY月曆圖(全尺寸)。
+- 修UI撐出框/資料走位:刪成版scaleEffect放大,闊度填滿安全區大屏最多560置中。
+- 背景相:轉JPEG縮細+時間戳檔名即時刷新,主頁底色跟相不透明度變透,唔再實色遮死。
+- 雲端:Android上載埋dayday-ios-backup.json,iOS下載兩份揀較新,Android格式轉換入排班/事件/日記/記數/紀念日/購物/固定/人工/班次鬧鐘(圖片喺zip入面冇跟)。
+- 未能完成:iOS城鎮遊戲未移植,入唔到遊戲;未經Xcode/Codemagic編譯,IPA未出,要上Codemagic出TestFlight實測雲端拉資料/背景相/UI。
+
 # DaYDaY iOS Pack
 
-SwiftUI 原生 iOS 版 DaYDaY 班表月曆。**版本 1.126（build 129）**，對應
-Android **v1-126** 打包同步。Bundle ID: `com.siusang.dayday`（不變），
+## v1-274 對齊更新（2026-12-29）
+- 版本 marketing 1.274、build 131，Bundle ID `com.dayday.sang` 不變。
+- 背景設定：設定＞背景設定揀相鋪滿主頁、可調不透明度、可移除；UI跟畫面闊度自動縮放置中（同Android自動調整位置）。
+- 班次鬧鐘：每班次時間+提早0/15/30/60分，跟更表排未來60日本地通知（iOS唔可以全屏響鈴，靜音/專注可靜咗）。
+- 備忘錄「已過去」超過7日隱藏（唔刪數據）。
+- 章魚破圖修喺Android v1-274.apk（sheet行數跟格計，章魚4行勇者6行唔再寫死）；iOS冇城鎮遊戲，冇章魚要修。
+- 誠實未對齊：Android v1-127~v1-274絕大部份係百寶袋城鎮遊戲（勇者/公會/賭場/商人/洗煉/Boss等），iOS版由頭到尾冇移植城鎮遊戲，今次冇扮補齊遊戲；要iOS有遊戲係成個遊戲重寫工程，要另外開工。AdMob/StoreKit/referral後端、全屏鬧鐘、WidgetKit照舊未接。未經Xcode/Codemagic編譯，IPA未出，要上Codemagic出TestFlight先驗到。
+
+
+SwiftUI 原生 iOS 版 DaYDaY 班表月曆。**版本 1.274（build 131）**，對應
+Android **v1-274**（日曆部份） 打包同步。Bundle ID: `com.siusang.dayday`（不變），
 顯示名 DaYDaY，iOS 16+，Swift 5.9+，iPhone＋iPad（TARGETED_DEVICE_FAMILY 1,2）。
 
 > ⚠️ 本 pack 喺 Linux 環境寫成，**未經 Xcode 編譯／真機測試**（Linux 冇
