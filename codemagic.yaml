@@ -50,14 +50,14 @@ workflows:
             --create
           keychain add-certificates
           xcode-project use-profiles --project "$CM_BUILD_DIR/$XCODE_PROJECT" --verbose
-      - name: Set build number (latest TestFlight + 1, fallback 133)
+      - name: Set build number (latest TestFlight + 1, fallback 139)
         script: |
           cd "$CM_BUILD_DIR"
-          NEXT=133
+          NEXT=139
           if [ -n "$APP_ID" ]; then
-            LATEST=$(app-store-connect get-latest-app-store-build-number "$APP_ID" 2>/dev/null || echo 128)
+            LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_ID" 2>/dev/null || echo 128)
             NEXT=$(($LATEST + 1))
-            if [ "$NEXT" -lt 133 ]; then NEXT=133; fi
+            if [ "$NEXT" -lt 139 ]; then NEXT=139; fi
           fi
           echo "Build number: $NEXT"
           agvtool new-version -all "$NEXT"
