@@ -10,6 +10,7 @@ import PhotosUI
 /// Test-mode ads are a fake box only.
 struct SettingsView: View {
     @EnvironmentObject var store: Store
+    @Environment(\.dismiss) private var dismiss288
     @State private var sequenceText: String = ""
     @State private var exportURL: URL? = nil
     @State private var importing = false
@@ -41,40 +42,89 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            // v1-287 設定子頁:主頁淨列項目+箭咀,撳先入去,好似Android。
-            // 原本所有設定分入子頁,一個都唔漏(逐項對:工具箱/支持,
-            // 排班/鬧鐘,背景/主題,頁面,備份/雲端,意見,關於)。
-            List {
-                NavigationLink {
-                    List { toolboxHeader; supportSection }
-                        .navigationTitle("🧰 工具箱")
-                } label: { Text("🧰 工具箱") }
-                NavigationLink {
-                    List { shiftSection; shiftAlarmSection }
-                        .navigationTitle("🗓️ 排班設定")
-                } label: { Text("🗓️ 排班設定") }
-                NavigationLink {
-                    List { backgroundSection; themeSection }
-                        .navigationTitle("🖼️ 背景與主題")
-                } label: { Text("🖼️ 背景與主題") }
-                NavigationLink {
-                    List { pageSection }
-                        .navigationTitle("🎨 頁面設定")
-                } label: { Text("🎨 頁面設定") }
-                NavigationLink {
-                    List { backupSection287; cloudSection287 }
-                        .navigationTitle("☁️ 雲端同步")
-                } label: { Text("☁️ 雲端同步") }
-                NavigationLink {
-                    List { feedbackSection287 }
-                        .navigationTitle("💬 意見收集")
-                } label: { Text("💬 意見收集") }
-                NavigationLink {
-                    List { aboutSection287 }
-                        .navigationTitle("關於")
-                } label: { Text("關於") }
+            // v1-288 設定跟足Android版面:彩色圓角掣一列列,
+            // 次序顏色盡跟Android截圖,背景跟主頁背景圖。
+            // iOS冇嘅功能唔扮有:小工具(Android專用)冇放,
+            // 新手教學手冊iOS未有冇放(交付報告講明)。
+            ZStack {
+                HomeBackground288()
+                ScrollView {
+                    VStack(spacing: 12) {
+                        header288
+                        HStack(spacing: 12) {
+                            settingsButton288("☁️ 雲端同步", colors: ["#F9A8B8", "#F4728C"]) {
+                                List { cloudSection287 }.homeList288()
+                                    .navigationTitle("☁️ 雲端同步")
+                            }
+                            settingsButton288("💾 備份 / 還原", colors: ["#FBCFE8", "#F9A8D4"]) {
+                                List { backupSection287 }.homeList288()
+                                    .navigationTitle("💾 備份 / 還原")
+                            }
+                        }
+                        settingsButton288("🎨 主題", colors: ["#FDE68A", "#F59E0B"]) {
+                            List { themeSection }.homeList288()
+                                .navigationTitle("🎨 主題")
+                        }
+                        settingsButton288(store.data.settings.backgroundImageName.isEmpty
+                            ? "🖼️ 背景 · 上載圖片" : "🖼️ 背景 · 已上載圖片",
+                            colors: ["#FEF9C3", "#FDE047"]) {
+                            List { backgroundSection }.homeList288()
+                                .navigationTitle("🖼️ 背景")
+                        }
+                        HStack(spacing: 12) {
+                            settingsButton288("🗓️ 排班設定", colors: ["#DCFCE7", "#86EFAC"]) {
+                                List { shiftSection; shiftAlarmSection }.homeList288()
+                                    .navigationTitle("🗓️ 排班設定")
+                            }
+                            Button {
+                                store.data.settings.shiftEnabled.toggle()
+                            } label: {
+                                Text(store.data.settings.shiftEnabled ? "關閉" : "開啟")
+                                    .bold().foregroundColor(.red)
+                                    .padding(.horizontal, 18).padding(.vertical, 14)
+                                    .background(Color.white.opacity(0.85))
+                                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        settingsButton288("🎨 頁面設定", colors: ["#BBF7D0", "#4ADE80"]) {
+                            List { pageSection }.homeList288()
+                                .navigationTitle("🎨 頁面設定")
+                        }
+                        // v1-288 假期節日扔返出主頁獨立掣,跟Android次序
+                        // 放頁面設定下面,撳入先揀地區種類
+                        settingsButton288(holidayLabel288, colors: ["#A7F3D0", "#34D399"]) {
+                            HolidaySettingsView()
+                        }
+                        settingsButton288(languageLabel288, colors: ["#BFDBFE", "#60A5FA"]) {
+                            List { languageSection288 }.homeList288()
+                                .navigationTitle("🌐 多語言")
+                        }
+                        settingsButton288("🔒 App鎖 · \(store.data.settings.appLockEnabled ? "開" : "關")",
+                            colors: ["#E9D5FF", "#C084FC"]) {
+                            List { pageSection }.homeList288()
+                                .navigationTitle("🎨 頁面設定")
+                        }
+                        settingsButton288("💬 意見收集", colors: ["#FBCFE8", "#F472B6"]) {
+                            List { feedbackSection287 }.homeList288()
+                                .navigationTitle("💬 意見收集")
+                        }
+                        HStack(alignment: .bottom) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("關於").bold()
+                                Text("現在使用版本 V1-288").foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("返回主頁") { dismiss288() }
+                                .bold().foregroundColor(.blue)
+                        }
+                        .padding(.top, 4)
+                    }
+                    .padding(16)
+                }
             }
             .navigationTitle("🧰 \(store.t("settings"))")
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 sequenceText = store.data.settings.sequence.joined(separator: ",")
                 maybeShowFakeAd()
@@ -102,6 +152,87 @@ struct SettingsView: View {
             }
             .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button("好") { message = nil }
+            }
+        }
+    }
+
+    // v1-288 Android設定版面:彩色圓角大掣
+    private func settingsButton288<Dest: View>(_ label: String, colors: [String],
+                                               @ViewBuilder dest: @escaping () -> Dest) -> some View {
+        NavigationLink {
+            dest()
+        } label: {
+            Text(label).bold().foregroundColor(Color(hex: "#1F2937"))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 18).padding(.vertical, 16)
+                .background(LinearGradient(
+                    colors: colors.map { Color(hex: $0) },
+                    startPoint: .top, endPoint: .bottom).opacity(0.92))
+                .clipShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+    }
+    private var header288: some View {
+        HStack(spacing: 10) {
+            Text("🧰 設定").font(.title2).bold()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // 工具箱撳5下開發者面板照舊(以前喺工具箱子頁)
+                    devTapCount += 1
+                    if devTapCount >= 5 { devTapCount = 0; showDevPIN = true }
+                }
+            NavigationLink {
+                List { toolboxHeader; supportSection }.homeList288()
+                    .navigationTitle("🧰 工具箱")
+            } label: {
+                Text("🎁\n推薦").font(.caption).bold().multilineTextAlignment(.center)
+                    .foregroundColor(.orange)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color.white.opacity(0.9))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain)
+            NavigationLink {
+                List { toolboxHeader; supportSection }.homeList288()
+                    .navigationTitle("❤️ 支持開發者")
+            } label: {
+                Text("💰\n支持開發者").font(.caption).bold().multilineTextAlignment(.center)
+                    .foregroundColor(.pink)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(Color.white.opacity(0.9))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }.buttonStyle(.plain)
+            Spacer()
+            if store.data.settings.testModeFree && !store.data.settings.adsRemoved {
+                Text("🚫 測試模式免費刪廣告中").font(.caption).bold()
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Color.blue)
+                    .clipShape(Capsule())
+            }
+        }
+    }
+    private var holidayLabel288: String {
+        let info = store.holidayCountryInfo
+        var mode = ""
+        if store.data.settings.holidayCountry == "HK" {
+            mode = store.data.settings.holidayMode == 2 ? " · 勞工假期"
+                : (store.data.settings.holidayMode == 1 ? " · 公眾假期" : " · 關閉")
+        }
+        return "🎉 假期節日 · \(info.flag) \(info.name(language: store.data.settings.language))\(mode)"
+    }
+    private var languageLabel288: String {
+        let name = ["yue": "繁體中文（廣東話口語）", "hant": "繁體中文（書面語）",
+                    "hans": "简体中文", "en": "English"][store.data.settings.language]
+            ?? store.data.settings.language
+        return "🌐 多語言 · \(name)"
+    }
+    private var languageSection288: some View {
+        Section("🌐 多語言") {
+            Picker("🌐 多語言", selection: $store.data.settings.language) {
+                Text("繁體中文（廣東話口語）").tag("yue")
+                Text("繁體中文（書面語）").tag("hant")
+                Text("简体中文").tag("hans")
+                Text("English").tag("en")
             }
         }
     }
@@ -139,7 +270,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.287（對齊 Android v1-287）").foregroundColor(.secondary)
+            Text("現在使用版本 1.288（對齊 Android v1-288）").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -158,7 +289,7 @@ struct SettingsView: View {
                 if connected {
                     Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
                     Button("下載還原") { cloudAction {
-                        // v1-287 還原前守衛token+寫即時狀態,還原後驗證
+                        // v1-288 還原前守衛token+寫即時狀態,還原後驗證
                         CloudSync.shared.beginRestoreGuard287(provider)
                         // v1-286 還原前先留本機備份檔,還原錯都救得返;
                         // 唔叫用戶刪app/清資料
@@ -187,7 +318,7 @@ struct SettingsView: View {
                     Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
                 }
             }.disabled(cloudBusy)
-            // v1-287 即時狀態+錯誤碼,影相查邊步斷(唔含token)
+            // v1-288 即時狀態+錯誤碼,影相查邊步斷(唔含token)
             Text("狀態：\(CloudSync.shared.status287(provider))")
                 .font(.caption2).foregroundColor(.secondary)
             if !CloudSync.shared.lastError286(provider).isEmpty {
@@ -212,7 +343,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.287").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.288").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -228,7 +359,7 @@ struct SettingsView: View {
     // MARK: - Shift settings
     private var shiftSection: some View {
         Section("🗓️ 排班設定") {
-            // v1-287 「排班顯示」開關+顯示模式收去排班設定頁最底,
+            // v1-288 「排班顯示」開關+顯示模式收去排班設定頁最底,
             // 頂部唔再顯示;新用戶預設第1種(Models預設1),
             // 舊用戶保留原本選擇,更新唔重置。
             if store.data.settings.shiftEnabled {
@@ -287,7 +418,69 @@ struct SettingsView: View {
                     message = "🔒 第二／三種顯示模式暫時未開放"
                 }
             }
+            // v1-288 邊揀邊預覽:同一版即時睇月曆轉變,唔跳出去
+            shiftPreview288
         }
+    }
+
+    private var shiftPreview288: some View {
+        let cal = Calendar.hk
+        let now = Date()
+        let first = cal.date(from: cal.dateComponents([.year, .month], from: now)) ?? now
+        let offset = (cal.component(.weekday, from: first)
+                      - store.data.settings.weekStart + 7) % 7
+        let start = first.adding(days: -offset)
+        let days = (0..<42).map { start.adding(days: $0) }
+        let mode288 = store.data.settings.shiftEnabled
+            ? store.data.settings.shiftDisplayMode : 0
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("即時預覽（\(cal.component(.month, from: now))月）")
+                .font(.caption).foregroundColor(.secondary)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 7),
+                      spacing: 3) {
+                ForEach(days, id: \.self) { day in
+                    let shift288 = store.shift(on: day)
+                    let inMonth288 = cal.component(.month, from: day)
+                        == cal.component(.month, from: now)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 5)
+                            .fill((mode288 == 2 || mode288 == 3 || mode288 == 4)
+                                  && !shift288.isEmpty
+                                  ? store.shiftColor(shift288)
+                                      .opacity(store.data.settings.shiftAlpha)
+                                  : Color(hex: store.data.settings.softHex)
+                                      .opacity(max(0.35, min(store.data.settings.homeAlpha, 1))))
+                        VStack(spacing: 1) {
+                            Text("\(cal.component(.day, from: day))")
+                                .font(.system(size: 9, weight: .bold))
+                                .lineLimit(1).minimumScaleFactor(0.5)
+                            if mode288 == 1 && !shift288.isEmpty {
+                                Text(store.shiftFirstChar(shift288))
+                                    .font(.system(size: 8, weight: .bold))
+                                    .frame(width: 15, height: 15)
+                                    .background(Circle().fill(
+                                        store.shiftColor(shift288)
+                                            .opacity(store.data.settings.shiftAlpha)))
+                            } else if mode288 == 4 && !shift288.isEmpty {
+                                Text(store.shiftLabel(shift288))
+                                    .font(.system(size: 11, weight: .heavy))
+                                    .lineLimit(1).minimumScaleFactor(0.5)
+                            } else if mode288 == 2 && !shift288.isEmpty {
+                                Text(store.shiftFirstChar(shift288))
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                        }
+                    }
+                    .frame(height: 34)
+                    .opacity(inMonth288 ? 1 : 0.35)
+                }
+            }
+            Text(store.data.settings.shiftEnabled
+                 ? "揀邊種模式上面即刻變邊種，唔使跳出主頁。"
+                 : "排班顯示已關閉，預覽冇班次；開返即時見到。")
+                .font(.caption2).foregroundColor(.secondary)
+        }
+        .padding(.vertical, 4)
     }
 
     private func modeLabel(_ mode: Int, _ base: String) -> String {
@@ -495,16 +688,7 @@ struct SettingsView: View {
     // MARK: - Page settings
     private var pageSection: some View {
         Section("🎨 頁面設定") {
-            NavigationLink {
-                HolidaySettingsView()
-            } label: {
-                HStack {
-                    Text("🎉 假期節日")
-                    Spacer()
-                    Text("\(store.holidayCountryInfo.flag) \(store.holidayCountryInfo.name(language: store.data.settings.language))")
-                        .foregroundColor(.secondary)
-                }
-            }
+            // v1-288 假期節日已扔返設定主頁獨立掣,呢度唔重覆
             VStack(alignment: .leading) {
                 HStack {
                     Text("📐 畫面 UI 大小")
@@ -688,7 +872,7 @@ struct SettingsView: View {
             "category": feedbackCategory,
             "message": feedbackText,
             "contact": feedbackContact,
-            "app_version": "iOS 1.287",
+            "app_version": "iOS 1.288",
             "device": UIDevice.current.model,
         ]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)

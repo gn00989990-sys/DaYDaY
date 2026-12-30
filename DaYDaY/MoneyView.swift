@@ -44,6 +44,8 @@ struct MoneyView: View {
                 }
             }
             .navigationTitle(store.t("money"))
+            // v1-288 記數背景跟主頁:底透明露出背景圖,卡片半透明
+            .homeList288()
         }
     }
 }

@@ -80,6 +80,10 @@ final class CloudSync {
     private init() {}
 
     private var authSession: ASWebAuthenticationSession?
+    // v1-288 Keychain存唔入嗰陣嘅記憶體暫存:登入成功即刻有得用,
+    // 唔好一撳下載又彈登入loop;狀態行會明講係暫存,重開App
+    // 如果Keychain真係冇存到就要再登入,唔扮永久連接。
+    private var memoryToken288: [String: Token] = [:]
     private let presentationProvider = CloudPresentationProvider()
 
     // MARK: Public API (all async throws; call from Settings UI)
@@ -163,18 +167,25 @@ final class CloudSync {
         if token.refreshToken == nil {
             token.refreshToken = load(provider)?.refreshToken
         }
-        try save(token, for: provider)
-        noteStatus287(provider, "連接成功,refreshToken=\(token.refreshToken == nil ? "無" : "有")")
-        // v1-286 寫完即讀返驗證:讀唔返就明報,唔扮已連接
-        guard load(provider) != nil else {
-            noteError286(provider, "keychain readback failed")
-            throw CloudSyncError.invalidResponse("keychain readback")
+        // v1-288 存完即刻讀返驗證先算連接成功(save入面做),
+        // 以前狀態行喺驗證之前已寫「連接成功」,跟住先發現
+        // Keychain冇token,用戶睇落前後矛盾又loop登入。
+        do {
+            try save(token, for: provider)
+        } catch {
+            // save已將token放記憶體暫存,今次開App期間照用到;
+            // 明報存取錯誤碼,唔扮永久連接成功。
+            noteError286(provider, "keychain save: \(error.localizedDescription)")
+            throw error
         }
+        noteStatus287(provider, "連接成功,已存Keychain並讀返驗證,refreshToken=\(token.refreshToken == nil ? "無" : "有")")
         noteError286(provider, "")
     }
 
     func disconnect(_ provider: CloudProvider) {
+        memoryToken288[provider.rawValue] = nil
         Keychain.delete(account: provider.rawValue)
+        noteStatus287(provider, "已中斷連接")
     }
 
     /// Upload backup JSON (Store.exportData()) overwriting the cloud copy.
@@ -399,7 +410,9 @@ final class CloudSync {
                 noteStatus287(provider, "失敗:Keychain有data但解唔到token")
                 throw CloudSyncError.needsReconnect(provider)
             }
-            noteStatus287(provider, "失敗:Keychain冇token,未連接")
+            let st288 = Keychain.loadStatus(account: provider.rawValue).1
+            noteStatus287(provider, "失敗:Keychain冇token(讀取碼\(st288)),未連接")
+            noteError286(provider, "keychain load status \(st288)")
             throw CloudSyncError.notConnected(provider)
         }
         noteStatus287(provider, "token存在,refresh=\(token.refreshToken == nil ? "無" : "有"),過期剩\(Int(token.expiresAt.timeIntervalSinceNow / 60))分鐘")
@@ -426,15 +439,30 @@ final class CloudSync {
     }
 
     private func save(_ token: Token, for provider: CloudProvider) throws {
+        // 先放記憶體暫存:Keychain出事今次開App都用到,唔loop登入
+        memoryToken288[provider.rawValue] = token
         let data = try JSONEncoder().encode(token)
-        guard Keychain.save(data, account: provider.rawValue) else {
-            throw CloudSyncError.invalidResponse("keychain save")
+        var st288 = Keychain.save(data, account: provider.rawValue)
+        // 存完即刻讀返逐byte對:對唔上就刪走再add一次再驗
+        if st288 != errSecSuccess || Keychain.load(account: provider.rawValue) != data {
+            Keychain.delete(account: provider.rawValue)
+            st288 = Keychain.save(data, account: provider.rawValue)
+        }
+        guard st288 == errSecSuccess,
+              let back288 = Keychain.load(account: provider.rawValue),
+              back288 == data,
+              (try? JSONDecoder().decode(Token.self, from: back288)) != nil else {
+            noteStatus287(provider, "Keychain存入失敗(碼\(st288)),token暫存記憶體,重開App可能要再登入")
+            throw CloudSyncError.invalidResponse("keychain save status \(st288)")
         }
     }
 
     private func load(_ provider: CloudProvider) -> Token? {
-        guard let data = Keychain.load(account: provider.rawValue) else { return nil }
-        return try? JSONDecoder().decode(Token.self, from: data)
+        if let data = Keychain.load(account: provider.rawValue),
+           let token = try? JSONDecoder().decode(Token.self, from: data) {
+            return token
+        }
+        return memoryToken288[provider.rawValue]
     }
 
     // MARK: Google Drive (appDataFolder, REST v3)
@@ -596,30 +624,31 @@ private final class CloudPresentationProvider: NSObject,
 private enum Keychain {
     private static let service = "com.siusang.dayday.cloud"
 
-    static func save(_ data: Data, account: String) -> Bool {
-        // v1-286 以前先delete再add:add失敗舊token即刻冇咗變未連接。
-        // 而家先update,冇先add,失敗都保留舊token。
+    /// v1-288 回傳OSStatus俾狀態行顯示錯誤碼,唔再淨係true/false估。
+    /// 存/讀/刪用同一service+account(查過code一致)。
+    /// Update淨改value data,唔改accessible:以前update連
+    /// accessible一齊改,舊item accessibility唔同時有機會
+    /// update失敗(推測,未實機證實);accessible只喺add嗰陣定。
+    static func save(_ data: Data, account: String) -> OSStatus {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        let attrs: [String: Any] = [
-            kSecValueData as String: data,
-            kSecAttrAccessible as String:
-                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        let st = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
-        if st == errSecSuccess { return true }
+        let st = SecItemUpdate(query as CFDictionary,
+                               [kSecValueData as String: data] as CFDictionary)
+        if st == errSecSuccess { return st }
         if st == errSecItemNotFound {
             var add = query
-            for (k, v) in attrs { add[k] = v }
-            return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+            add[kSecValueData as String] = data
+            add[kSecAttrAccessible as String] =
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            return SecItemAdd(add as CFDictionary, nil)
         }
-        return false
+        return st
     }
 
-    static func load(account: String) -> Data? {
+    static func loadStatus(account: String) -> (Data?, OSStatus) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -628,9 +657,13 @@ private enum Keychain {
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
         var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess
-        else { return nil }
-        return item as? Data
+        let st = SecItemCopyMatching(query as CFDictionary, &item)
+        guard st == errSecSuccess else { return (nil, st) }
+        return (item as? Data, st)
+    }
+
+    static func load(account: String) -> Data? {
+        loadStatus(account: account).0
     }
 
     static func delete(account: String) {

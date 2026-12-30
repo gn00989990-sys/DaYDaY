@@ -175,6 +175,8 @@ struct LanguageSelectionView: View {
             VStack(spacing: 12) {
                 ForEach(options, id: \.0) { code, label in
                     Button {
+                        // v1-288 新用戶畫面UI預設100%(舊用戶唔經呢版,保留調過嘅值)
+                        store.data.settings.uiScale = 1
                         store.data.settings.language = code
                         needsUiSetup = true
                         uiSetupDone = false

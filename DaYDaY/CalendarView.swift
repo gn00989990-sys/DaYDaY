@@ -607,7 +607,17 @@ struct DayCell: View {
             .stroke(isToday ? todayRing
                     : (highlightShift == shift && highlightShift != nil && !shift.isEmpty
                        ? shiftColor : Color.clear),
-                    lineWidth: isToday || (highlightShift == shift && highlightShift != nil) ? 2 : 0))
+                    // v1-288 今日雙框:外框粗
+                    lineWidth: isToday ? 2.5
+                        : (highlightShift == shift && highlightShift != nil) ? 2 : 0))
+        .overlay {
+            // v1-288 今日雙框:內框幼,唔遮數字同班次
+            if isToday {
+                RoundedRectangle(cornerRadius: 6)
+                    .stroke(todayRing.opacity(0.75), lineWidth: 1)
+                    .padding(3)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .opacity(inMonth ? (dimmed ? 0.35 : 1) : 0.35)
     }
@@ -616,7 +626,12 @@ struct DayCell: View {
         if (mode == 2 || mode == 3 || mode == 4) && !shift.isEmpty {
             return shiftColor.opacity(alpha)
         }
-        if holiday != nil { return Color.red.opacity(0.10) }
+        // v1-288 假期格唔好冇咗底:照用其他日子嘅底色,
+        // 只係加深少少紅色調,唔再用淡紅取代成格底。
+        if holiday != nil {
+            return Color(hex: settings.softHex)
+                .opacity(max(0.45, min(settings.homeAlpha, 1)))
+        }
         return Color(hex: settings.softHex).opacity(max(0.2, min(settings.homeAlpha, 1)))
     }
 
@@ -626,6 +641,10 @@ struct DayCell: View {
             HStack(spacing: 2) {
                 Text("\(Calendar.hk.component(.day, from: day))")
                     .font(.system(size: fs(12), weight: .bold))
+                    // v1-288 日期數字橫排一行自動縮,UI110%都唔好
+                    // 俾班次圓圈逼到「30」變上下兩行
+                    .lineLimit(1).minimumScaleFactor(0.45)
+                    .layoutPriority(2)
                     .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
                 if holiday?.1 == true {
                     Text("勞").font(.system(size: fs(8), weight: .bold)).foregroundColor(.white)
@@ -683,6 +702,7 @@ struct DayCell: View {
             HStack {
                 Text("\(Calendar.hk.component(.day, from: day))")
                     .font(.system(size: fs(10), weight: .bold))
+                    .lineLimit(1).minimumScaleFactor(0.45).layoutPriority(2)
                     .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
                 Spacer()
                 if !annivs.isEmpty { Text(annivs[0].icon).font(.system(size: fs(9))) }
@@ -1641,6 +1661,8 @@ struct MemoView: View {
                 }
             }
             .navigationTitle(store.t("memo"))
+            // v1-288 備忘背景跟主頁:底透明露出背景圖,卡片半透明
+            .homeList288()
             .sheet(item: $editing) { e in EventEditView(event: e, isNew: false) }
             .sheet(item: $editingAnniv) { a in AnniversaryEditView(anniversary: a, isNew: false) }
         }

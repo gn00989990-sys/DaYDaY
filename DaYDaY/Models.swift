@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 // MARK: - Date helpers
 extension Calendar {
@@ -621,4 +622,36 @@ func parseVoiceInput(_ rawInput: String, reference: Date = Date()) -> ParsedVoic
         .trimmingCharacters(in: .whitespaces)
     out.title = title.isEmpty ? text : title
     return out
+}
+
+// v1-288 主頁背景共用:備忘/記數/設定跟主頁同一張背景圖,
+// 卡片半透明,字睇得清唔遮晒圖。
+struct HomeBackground288: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        ZStack {
+            Color(hex: store.data.settings.backgroundHex)
+                .opacity(store.data.settings.homeAlpha)
+            if let url = store.backgroundImageURL,
+               let img = UIImage(contentsOfFile: url.path) {
+                GeometryReader { geo in
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                        .opacity(store.data.settings.backgroundImageAlpha)
+                }
+                // 洗淡少少,上面啲卡片同字先睇得清
+                Color.white.opacity(0.30)
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+    }
+}
+extension View {
+    /// v1-288 List底透明露出主頁背景,行卡半透明。
+    func homeList288() -> some View {
+        self.scrollContentBackground(.hidden)
+            .listRowBackground(Color.white.opacity(0.78))
+    }
 }
