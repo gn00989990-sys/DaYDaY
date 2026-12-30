@@ -389,6 +389,15 @@ struct TownView: View {
         var cert309: Int? = nil
         var chestHp309: Int? = nil
         var bossDiff309: Int? = nil
+        var guildId310: String? = nil
+        var guildContrib310: Int? = nil
+        var guildName310: String? = nil
+        var guildItems310: [Int]? = nil
+        var buffPots310: [Int]? = nil
+        var guildQuest310: [Int]? = nil
+        var guildAdv310: [Double]? = nil
+        var guildBossDaily310: [Double]? = nil
+        var guildNotice310: String? = nil
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
@@ -541,6 +550,33 @@ struct TownView: View {
     @State private var showBoss309 = false
     @State private var recruitMsg309 = ""
     @State private var bossMsg309 = ""
+    @State private var showGuild310 = false
+    @State private var guildTab310 = 0
+    @State private var guilds310: [GuildDoc310] = []
+    @State private var guildMembersAll310: [GuildDoc310] = []
+    @State private var guildChat310: [GuildDoc310] = []
+    @State private var guildId310 = ""
+    @State private var guildContrib310 = 0
+    @State private var guildMyName310 = ""
+    @State private var guildMsg310 = ""
+    @State private var guildBusy310 = false
+    @State private var guildOnline310 = false
+    @State private var guildCreateName310 = ""
+    @State private var guildChatInput310 = ""
+    @State private var guildDonateCat310 = 0
+    @State private var guildItems310 = [Int](repeating: 0, count: 6)
+    @State private var buffPots310 = [Int](repeating: 0, count: 3)
+    @State private var guildQuest310 = [Int](repeating: 0, count: 8)
+    @State private var guildAdv310 = [Double](repeating: 0, count: 8)
+    @State private var guildBossDaily310 = [Double](repeating: 0, count: 8)
+    @State private var guildNotice310 = ""
+    @State private var guildBossDmg310: [Int: Int] = [:]
+    @State private var guildBossOpenAt310 = 0.0
+    @State private var advSel310 = Set<Int>()
+    @State private var advHours310 = 1
+    @State private var questSel310 = -1
+    @State private var shopQty310 = 1
+    @State private var shopSel310 = -1
     @State private var tickCount289 = 0
     @State private var timer289: Timer? = nil
 
@@ -627,7 +663,7 @@ struct TownView: View {
                                     .resizable().scaledToFit()
                                     .frame(width: w * 0.14, height: w * 0.14)
                                     .scaleEffect(x: hero.facingLeft ? -1 : 1, y: 1)
-                                    .opacity(hero.state304 == "rest" ? 0.55 : 1)
+                                    .opacity(hero.state304 == "adv310" ? 0 : hero.state304 == "rest" ? 0.55 : 1)
                             }
                             .position(x: CGFloat(hero.x) * w,
                                       y: CGFloat(hero.y + (hero.moving289
@@ -676,6 +712,15 @@ struct TownView: View {
                                         .background(Color.black.opacity(0.35))
                                         .foregroundColor(.white).clipShape(Capsule())
                                 }
+                                Button {
+                                    showGuild310.toggle()
+                                    if showGuild310 { loadGuild310() }
+                                } label: {
+                                    Text("🏰 公會").font(.caption.bold())
+                                        .padding(.horizontal, 8).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
                                 Spacer()
                                 Text("🪙 \(coins304)　擊殺 \(kills286)　\(invasionText308())")
                                     .font(.caption.bold())
@@ -704,6 +749,9 @@ struct TownView: View {
                         }
                         if showBoss309 {
                             bossPanel309
+                        }
+                        if showGuild310 {
+                            guildPanel310
                         }
                         if let sel = selectedHero304,
                            let hero = heroes.first(where: { $0.id == sel }) {
@@ -738,7 +786,7 @@ struct TownView: View {
         job < 5 ? "town_hero\(job)_286" : "town_job\(job)_309"
     }
     private func bossName309(_ kind: Int) -> String {
-        kind == 1 ? "狂獸毛毛" : "野獸呀努"
+        kind == 2 ? "暗影魔王" : kind == 1 ? "狂獸毛毛" : "野獸呀努"
     }
     private func heroCap309() -> Int {
         min(40, 5 + min(175, guestLv309) / 5) // Android npcCap
@@ -1483,7 +1531,16 @@ struct TownView: View {
             guestLv309: guestLv309, gems309: gems309,
             tickets309: tickets309, pity309: pity309,
             cert309: cert309, chestHp309: chestHpNow309(),
-            bossDiff309: bossDiff309)
+            bossDiff309: bossDiff309,
+            guildId310: guildId310,
+            guildContrib310: guildContrib310,
+            guildName310: guildMyName310,
+            guildItems310: guildItems310,
+            buffPots310: buffPots310,
+            guildQuest310: guildQuest310,
+            guildAdv310: guildAdv310,
+            guildBossDaily310: guildBossDaily310,
+            guildNotice310: guildNotice310)
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "town304_save_v1")
         }
@@ -1514,6 +1571,22 @@ struct TownView: View {
         cert309 = max(0, save.cert309 ?? 0)
         chestHp309 = save.chestHp309 ?? -1
         bossDiff309 = min(5, max(0, save.bossDiff309 ?? 0))
+        guildId310 = save.guildId310 ?? ""
+        guildContrib310 = max(0, save.guildContrib310 ?? 0)
+        guildMyName310 = save.guildName310 ?? ""
+        if let v = save.guildItems310, v.count == 6 {
+            guildItems310 = v.map { max(0, $0) }
+        }
+        if let v = save.buffPots310, v.count == 3 {
+            buffPots310 = v.map { max(0, $0) }
+        }
+        if let v = save.guildQuest310, v.count == 8 { guildQuest310 = v }
+        if let v = save.guildAdv310, v.count == 8 { guildAdv310 = v }
+        if let v = save.guildBossDaily310, v.count == 8 {
+            guildBossDaily310 = v
+        }
+        guildNotice310 = save.guildNotice310 ?? ""
+        restoreAdv310()
         // v309招募勇者:存檔多過5位要補返入隊,唔洗進度
         while heroes.count < save.heroes.count {
             let i = heroes.count
@@ -1577,7 +1650,7 @@ struct TownView: View {
 
     private func monImage308(_ m: Mon286) -> String {
         if m.bossKind309 >= 0 {
-            return "town_boss\(m.bossKind309)_309"
+            return "town_boss\(min(1, m.bossKind309))_309"
         }
         if m.type308 == 10 { return "town_mon10_308" } // 灰燼魔像自己圖
         let sp = Self.monSprite308[min(15, max(0, m.type308))]
@@ -1676,7 +1749,12 @@ struct TownView: View {
     }
 
     private func killReward304(hi: Int, mon: Mon286) {
+        if mon.bossKind309 == 2 {
+            settleGuildBossFight310()
+            return
+        }
         if mon.bossKind309 >= 0 {
+            guildQuest310[7] += 1
             // Boss掉落跟Android:飾物機率75/50%,冇掉安慰金400/500
             // 入村長袋;狂獸毛毛額外90%證明書x獎勵倍率
             // (iOS飾物系統未搬,掉到只入倉計數講明)
@@ -1801,6 +1879,9 @@ struct TownView: View {
                 * (100 + mons[mi].cursePct309) / 100
         }
         mons[mi].hp -= Double(finalDmg)
+        if mons[mi].bossKind309 == 2 && hi >= 0 {
+            guildBossDmg310[hi, default: 0] += finalDmg
+        }
         if mons[mi].bossKind309 >= 0
             && mons[mi].tauntLeft306 <= 0 {
             mons[mi].aggroHero308 = hi // 受擊仇恨
@@ -2803,6 +2884,9 @@ struct TownView: View {
         }
         mons[mi].bossLeft309 -= dt
         if mons[mi].bossLeft309 <= 0 {
+            if mons[mi].bossKind309 == 2 && !mons[mi].bossLeaving309 {
+                settleGuildBossFight310()
+            }
             mons[mi].bossLeaving309 = true
             lastLog304 = "🐾 \(bossName309(mons[mi].bossKind309))"
                 + "夠鐘離開，唔掉落。"
@@ -3366,6 +3450,949 @@ struct TownView: View {
         }
         if tickCount289 % 10 == 0 { save304() }
     }
+    // ===== v310 公會聯網(跟Android guilds260/guild_members260/guild_chat263) =====
+    private var myGuild310: GuildDoc310? {
+        guilds310.first { $0.id == guildId310 }
+    }
+    private var myMembers310: [GuildDoc310] {
+        guildMembersAll310.filter { $0.s("guildId") == guildId310 }
+    }
+    private var myMember310: GuildDoc310? {
+        myMembers310.first {
+            $0.s("memberId") == GuildService310.memberId()
+        }
+    }
+    private func guildCap310(_ lv: Int64) -> Int {
+        20 + Int((max(1, lv) - 1) / 3)
+    }
+    private func guildName310() -> String {
+        if !guildMyName310.isEmpty { return guildMyName310 }
+        return "村長" + String(GuildService310.memberId().prefix(4))
+    }
+    private func loadGuild310() {
+        if guildBusy310 { return }
+        guildBusy310 = true
+        Task {
+            let r = await GuildService310.loadAll()
+            guildBusy310 = false
+            guildOnline310 = r.ok
+            if r.ok {
+                guilds310 = r.guilds
+                guildMembersAll310 = r.members
+                guildChat310 = r.chat
+                if !guildId310.isEmpty && myGuild310 == nil {
+                    guildId310 = ""
+                }
+                if let me = myMember310 {
+                    guildContrib310 = Int(me.i("contrib"))
+                }
+                guildMsg310 = guildId310.isEmpty
+                    ? "揀個公會加入，或者創建自己嘅公會"
+                    : "已連線，公會資料更新咗"
+                checkGuildBossSettle310()
+                save304()
+            } else {
+                guildMsg310 = "⚠️ " + r.err + "，公會功能暫時用唔到，冇扣任何嘢"
+            }
+        }
+    }
+    private func persistGuild310(guild: GuildDoc310,
+                                 contribDelta: Int = 0,
+                                 damage: Int64? = nil,
+                                 onOk: @escaping () -> Void) {
+        var me = myMember310 ?? GuildDoc310(
+            id: guild.id + "_" + GuildService310.memberId(),
+            f: ["guildId": .s(guild.id),
+                "memberId": .s(GuildService310.memberId()),
+                "name": .s(guildName310()),
+                "contrib": .i(Int64(guildContrib310)),
+                "damage": .i(0)])
+        me.f["name"] = .s(guildName310())
+        me.f["contrib"] = .i(Int64(guildContrib310 + contribDelta))
+        if let damage {
+            me.f["damage"] = .i(max(me.i("damage"), damage))
+        }
+        guildBusy310 = true
+        Task {
+            let ok = await GuildService310.persist(guild: guild, me: me)
+            guildBusy310 = false
+            if ok {
+                guildContrib310 += contribDelta
+                onOk()
+                save304()
+                loadGuild310()
+            } else {
+                guildMsg310 = "⚠️ 儲存失敗，冇扣資源，請再試"
+            }
+        }
+    }
+    private func createGuild310() {
+        let gn = GuildService310.cleanName(guildCreateName310)
+        guard !gn.isEmpty else { guildMsg310 = "先打公會名"; return }
+        guard coins304 >= 100000 else {
+            guildMsg310 = "DaY幣唔夠，要100,000，而家\(coins304)，冇扣錢"
+            return
+        }
+        let gid = "g" + GuildService310.memberId() + "-"
+            + String(Int(Date().timeIntervalSince1970))
+        let g = GuildDoc310(id: gid, f: [
+            "name": .s(gn), "leader": .s(GuildService310.memberId()),
+            "level": .i(1), "exp": .i(0), "coins": .i(0), "mats": .i(0),
+            "bossHp": .i(0), "bossMax": .i(0), "bossRound": .i(0)])
+        guildId310 = gid
+        persistGuild310(guild: g) {
+            coins304 -= 100000
+            guildMsg310 = "🏰 創建咗公會「\(gn)」，用咗100,000 DaY幣"
+            lastLog304 = guildMsg310
+        }
+    }
+    private func joinGuild310(_ g: GuildDoc310) {
+        let cnt = guildMembersAll310.filter {
+            $0.s("guildId") == g.id
+        }.count
+        guard cnt < guildCap310(g.i("level")) else {
+            guildMsg310 = "公會已滿，升等先加位"
+            return
+        }
+        guildId310 = g.id
+        persistGuild310(guild: g) {
+            guildMsg310 = "🏰 加入咗公會「\(g.s("name"))」"
+            lastLog304 = guildMsg310
+        }
+    }
+    private func leaveGuild310() {
+        guard var g = myGuild310 else { return }
+        if g.s("leader") == GuildService310.memberId() {
+            guildMsg310 = "會長唔可以就咁退出（Android未有解散/轉讓，唔扮有）"
+            return
+        }
+        // Android退出:自己成員行guildId清走
+        var me = myMember310
+        me?.f["guildId"] = .s("")
+        guildBusy310 = true
+        Task {
+            let ok = await GuildService310.persist(guild: g, me: me)
+            guildBusy310 = false
+            if ok {
+                guildId310 = ""
+                guildMsg310 = "已退出公會，個人貢獻保留"
+                save304()
+                loadGuild310()
+            } else {
+                guildMsg310 = "⚠️ 退出儲存失敗，仲喺公會入面"
+            }
+        }
+        _ = g
+    }
+    private func donate310(cat: Int, idx: Int) {
+        guard let g = myGuild310 else { return }
+        let coinAmts = [1000, 10000, 100000, 1000000, 10000000]
+        let coinPts = [1, 10, 100, 1000, 10000]
+        let matIdx = [0, 2, 3, 4, 5]
+        let matQty = [100, 100, 50, 50, 20]
+        let matPts = [20, 20, 30, 40, 50]
+        let gemAmts = [1, 5, 10, 30, 100]
+        if cat == 0 {
+            guard coins304 >= coinAmts[idx] else {
+                guildMsg310 = "DaY幣唔夠，要\(coinAmts[idx])，冇扣"
+                return
+            }
+            persistGuild310(guild: g, contribDelta: coinPts[idx]) {
+                coins304 -= coinAmts[idx]
+                guildMsg310 = "🏰 捐咗\(coinAmts[idx])DaY幣，個人貢獻+\(coinPts[idx])"
+            }
+        } else if cat == 1 {
+            let mi = matIdx[idx]
+            guard mats304[mi] >= matQty[idx] else {
+                guildMsg310 = "\(Self.dropNames304[mi])唔夠，要\(matQty[idx])，你有\(mats304[mi])，冇扣"
+                return
+            }
+            persistGuild310(guild: g, contribDelta: matPts[idx]) {
+                mats304[mi] -= matQty[idx]
+                guildMsg310 = "🏰 捐咗\(Self.dropNames304[mi])x\(matQty[idx])，個人貢獻+\(matPts[idx])"
+            }
+        } else {
+            guard gems309 >= gemAmts[idx] else {
+                guildMsg310 = "鑽石唔夠，要\(gemAmts[idx])，你有\(gems309)，冇扣"
+                return
+            }
+            persistGuild310(guild: g,
+                            contribDelta: gemAmts[idx] * 100) {
+                gems309 -= gemAmts[idx]
+                guildMsg310 = "🏰 捐咗\(gemAmts[idx])鑽石，個人貢獻+\(gemAmts[idx] * 100)（1鑽=100貢獻）"
+            }
+        }
+    }
+    private func sendChat310() {
+        let text = guildChatInput310.trimmingCharacters(
+            in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !guildId310.isEmpty else { return }
+        guildChatInput310 = ""
+        Task {
+            let ok = await GuildService310.postChat(
+                guildId: guildId310, name: guildName310(), text: text)
+            guildMsg310 = ok ? "" : "⚠️ 訊息送唔出，請再試"
+            if ok { loadGuild310() }
+        }
+    }
+    // 任務:guildQuest310=[日key,今日完成,boardBucket,接咗type,星,baseline,刷新次數,Boss擊殺數]
+    private func questBoard310() -> [(type: Int, star: Int)] {
+        let bucket = Int(Date().timeIntervalSince1970) / 10800
+            + guildQuest310[6] * 10007
+        return (1...5).map { star in
+            (type: abs(bucket * 7 + star * 13) % 6, star: star)
+        }
+    }
+    private func questTarget310(type: Int, star: Int) -> Int {
+        let table = [[20, 50, 100, 200, 400], [1, 1, 2, 3, 5],
+                     [1, 1, 2, 3, 5], [1, 2, 3, 5, 8],
+                     [50, 100, 200, 400, 800], [1, 2, 3, 5, 10]]
+        return table[type][star - 1]
+    }
+    private func questName310(type: Int, star: Int) -> String {
+        let t = questTarget310(type: type, star: star)
+        switch type {
+        case 0: return "討伐野怪\(t)隻"
+        case 1: return "擊殺首領\(t)次"
+        case 2: return "交付裝備\(t)件（倉庫武器/防具）"
+        case 3: return "交付洗煉券\(t)張"
+        case 4: return "交付材料\(t)份（藥草）"
+        default: return "交付狂獸證明書\(t)張"
+        }
+    }
+    private func questReward310(star: Int) -> Int {
+        [100, 200, 400, 700, 1200][star - 1]
+    }
+    private func questProgress310() -> Int {
+        let type = guildQuest310[3]
+        if type == 0 { return kills286 - guildQuest310[5] }
+        if type == 1 { return guildQuest310[7] - guildQuest310[5] }
+        return 0
+    }
+    private func acceptQuest310(type: Int, star: Int) {
+        let today = Int(Date().timeIntervalSince1970) / 86400
+        if guildQuest310[0] != today {
+            guildQuest310[0] = today
+            guildQuest310[1] = 0
+        }
+        guard guildQuest310[1] < 5 else {
+            guildMsg310 = "今日公會任務已完成5次，聽日再嚟"
+            return
+        }
+        guildQuest310[3] = type
+        guildQuest310[4] = star
+        guildQuest310[5] = type == 0 ? kills286
+            : type == 1 ? guildQuest310[7] : 0
+        guildQuest310[6] += 1 // 接咗即刻刷新嗰格(成板重抽同星新任務)
+        guildMsg310 = "❗ 接咗\(star)星任務：\(questName310(type: type, star: star))"
+        save304()
+    }
+    private func completeQuest310() {
+        guard let g = myGuild310, guildQuest310[3] >= 0 else { return }
+        let type = guildQuest310[3]
+        let star = guildQuest310[4]
+        let target = questTarget310(type: type, star: star)
+        var deduct: () -> Void = {}
+        if type == 0 || type == 1 {
+            guard questProgress310() >= target else {
+                guildMsg310 = "任務未完成：\(questProgress310())/\(target)"
+                return
+            }
+        } else if type == 2 {
+            let have = weaponStock307.reduce(0, +)
+                + armorStock307.reduce(0, +)
+            guard have >= target else {
+                guildMsg310 = "倉庫裝備唔夠，要\(target)件，你有\(have)件，冇扣"
+                return
+            }
+            deduct = {
+                var left = target
+                for i in weaponStock307.indices where left > 0 {
+                    let take = min(left, weaponStock307[i])
+                    weaponStock307[i] -= take
+                    left -= take
+                }
+                for i in armorStock307.indices where left > 0 {
+                    let take = min(left, armorStock307[i])
+                    armorStock307[i] -= take
+                    left -= take
+                }
+            }
+        } else if type == 3 {
+            let have = guildItems310[0] + guildItems310[1]
+            guard have >= target else {
+                guildMsg310 = "洗煉券唔夠，要\(target)張，你有\(have)張，冇扣"
+                return
+            }
+            deduct = {
+                var left = target
+                let take0 = min(left, guildItems310[0])
+                guildItems310[0] -= take0
+                left -= take0
+                guildItems310[1] -= left
+            }
+        } else if type == 4 {
+            guard mats304[0] >= target else {
+                guildMsg310 = "藥草唔夠，要\(target)，你有\(mats304[0])，冇扣"
+                return
+            }
+            deduct = { mats304[0] -= target }
+        } else {
+            guard cert309 >= target else {
+                guildMsg310 = "狂獸證明書唔夠，要\(target)張，你有\(cert309)張，冇扣"
+                return
+            }
+            deduct = { cert309 -= target }
+        }
+        let reward = questReward310(star: star)
+        persistGuild310(guild: g, contribDelta: reward) {
+            deduct()
+            guildQuest310[1] += 1
+            guildQuest310[3] = -1
+            guildMsg310 = "🎉 任務完成，貢獻+\(reward)（今日\(guildQuest310[1])/5）"
+        }
+    }
+    private func refreshQuestBoard310() {
+        guard gems309 >= 1 else {
+            guildMsg310 = "鑽石唔夠，即時刷新要1鑽，冇扣"
+            return
+        }
+        gems309 -= 1
+        guildQuest310[6] += 1
+        guildMsg310 = "❗ 任務板已刷新（-1鑽），接咗嘅任務唔受影響"
+        save304()
+    }
+    // 商店6格跟Android:名/貢獻價/數量
+    private static let guildShop310: [(String, Int, Int, String)] = [
+        ("一般洗煉券", 200, 1, "📜"), ("強力洗煉券", 500, 1, "📜"),
+        ("武器碎片", 300, 5, "🗡️"), ("防具碎片", 300, 5, "🛡️"),
+        ("野獸尖爪", 400, 5, "🐾"), ("狂獸利牙", 600, 5, "🦷")]
+    private func buyGuildShop310(idx: Int, qty: Int) {
+        guard let g = myGuild310 else { return }
+        let item = Self.guildShop310[idx]
+        let cost = item.1 * qty
+        guard guildContrib310 >= cost else {
+            guildMsg310 = "貢獻唔夠，要\(cost)，你有\(guildContrib310)，差\(cost - guildContrib310)，冇扣"
+            return
+        }
+        persistGuild310(guild: g, contribDelta: -cost) {
+            guildItems310[idx] += item.2 * qty
+            guildMsg310 = "🛒 用\(cost)貢獻換咗「\(item.0)」x\(item.2 * qty)"
+        }
+    }
+    // 公會Boss:5分鐘無限血,只計最高傷害一場,22:00結算
+    private func guildBossCycle310(_ t: Date) -> (key: Double, settle: Date) {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Hong_Kong") ?? .current
+        var c = cal.dateComponents([.year, .month, .day], from: t)
+        c.hour = 22
+        c.minute = 0
+        var settle = cal.date(from: c) ?? t
+        if t > settle {
+            settle = cal.date(byAdding: .day, value: 1, to: settle) ?? settle
+        }
+        let dc = cal.dateComponents([.year, .month, .day], from: settle)
+        let key = Double((dc.year ?? 0) * 10000 + (dc.month ?? 0) * 100
+            + (dc.day ?? 0))
+        return (key, settle)
+    }
+    private func openGuildBoss310() {
+        guard let g = myGuild310 else { return }
+        guard activeBoss309() == nil else {
+            guildMsg310 = "已經有Boss進行中，完咗先再開"
+            return
+        }
+        guildBossDmg310 = [:]
+        guildBossOpenAt310 = Date().timeIntervalSince1970
+        var boss = Mon286(id: nextMonId286, x: 0.30, y: 0.30,
+                          hp: 2000000000, maxHp: 2000000000,
+                          wander: 0, tier304: 3)
+        nextMonId286 += 1
+        boss.bossKind309 = 2
+        boss.bossAtk309 = 225 * Int(max(1, g.i("level")))
+        boss.bossLeft309 = 300
+        boss.bossReady309 = true
+        boss.spawnX309 = 0.30
+        boss.spawnY309 = 0.30
+        mons.append(boss)
+        guildMsg310 = "👹 開公會Boss暗影魔王，血量不詳限時5分鐘鬥輸出！只計最大傷害嗰場，22:00結算扣參戰勇者總等級x0.5貢獻"
+        lastLog304 = guildMsg310
+        Task {
+            _ = await GuildService310.postChat(
+                guildId: g.id, name: guildName310(),
+                text: "[開Boss291] \(GuildService310.memberId()) \(Int(guildBossOpenAt310 * 1000))")
+        }
+        save304()
+    }
+    private func settleGuildBossFight310() {
+        let total = guildBossDmg310.values.reduce(0, +)
+        let lvSum = guildBossDmg310.filter { $0.value > 0 }
+            .keys.reduce(0) { sum, hid in
+                sum + (heroes.first { $0.id == hid }?.lv ?? 0)
+            }
+        let cycle = guildBossCycle310(Date()).key
+        if guildBossDaily310[0] != cycle {
+            guildBossDaily310 = [cycle, 0, 0, 0, 0,
+                                 guildBossDaily310[5], 0, 0]
+        }
+        guildBossDaily310[2] += 1
+        if Double(total) >= guildBossDaily310[1] {
+            guildBossDaily310[1] = Double(total)
+            guildBossDaily310[3] = Double(lvSum)
+        }
+        guildBossDaily310[4] = 1
+        guildMsg310 = "👹 今場輸出\(total)，今日開咗\(Int(guildBossDaily310[2]))場，只計最大傷害嗰場：輸出\(Int(guildBossDaily310[1]))，22:00結算"
+        lastLog304 = guildMsg310
+        if let g = myGuild310 {
+            Task {
+                _ = await GuildService310.postChat(
+                    guildId: g.id, name: guildName310(),
+                    text: "[Boss輸出294] \(Int(cycle)) \(Int(guildBossOpenAt310 * 1000)) \(total) \(GuildService310.memberId())")
+            }
+            persistGuild310(guild: g, damage: Int64(total)) {}
+        }
+        save304()
+    }
+    private func checkGuildBossSettle310() {
+        let cycle = guildBossDaily310[0]
+        guard cycle > 0, guildBossDaily310[5] != cycle,
+              let g = myGuild310 else { return }
+        let settleKey = guildBossCycle310(Date()).key
+        guard cycle < settleKey
+            || (cycle == settleKey
+                && Date() >= guildBossCycle310(Date()).settle)
+        else { return }
+        // 全公會總輸出:每人最大一場相加(讀聊天廣播,跟Android)
+        var best: [String: Int] = [:]
+        var guildDone = false
+        for m in guildChat310 where m.s("guildId") == g.id {
+            let pp = m.s("text").split(separator: " ").map(String.init)
+            if pp.count >= 4
+                && (pp[0] == "[Boss輸出294]" || pp[0] == "[Boss輸出292]")
+                && Double(pp[1]) == cycle {
+                let dmg = Int(pp[3]) ?? 0
+                best[m.s("memberId")] = max(best[m.s("memberId")] ?? 0, dmg)
+            }
+            if pp.count >= 2 && pp[0] == "[結算292]"
+                && Double(pp[1]) == cycle {
+                guildDone = true
+            }
+        }
+        var total = best.values.reduce(0, +)
+        let my = Int(guildBossDaily310[1])
+        if total < my { total = my }
+        let th = [50000000, 65000000, 80000000, 100000000,
+                  150000000, 200000000]
+        let expT = [100, 300, 600, 1200, 2500, 5000]
+        var tier = 0
+        for i in 0..<6 where total >= th[i] { tier = i + 1 }
+        guildBossDaily310[5] = cycle
+        var gg = g
+        if !guildDone && tier >= 1 {
+            var exp = gg.i("exp") + Int64(expT[tier - 1])
+            var lv = max(1, gg.i("level"))
+            while exp >= lv * 1000 { exp -= lv * 1000; lv += 1 }
+            gg.f["exp"] = .i(exp)
+            gg.f["level"] = .i(lv)
+            if tier == 2 { gg.f["mats"] = .i(gg.i("mats") + 200) }
+            if tier == 3 { gg.f["mats"] = .i(gg.i("mats") + 500) }
+        }
+        gg.f["bossHp"] = .i(0)
+        let personal = min(2000, my / 50000)
+        let owe = guildBossDaily310[4] > 0
+            ? Int((guildBossDaily310[3] * 0.5).rounded()) : 0
+        let bal = guildContrib310 + personal
+        let deduct = min(bal, owe)
+        let waived = owe - deduct
+        let attempts = Int(guildBossDaily310[2])
+        let lvSum = Int(guildBossDaily310[3])
+        persistGuild310(guild: gg,
+                        contribDelta: personal - deduct) {
+            if my > 0 {
+                if tier == 4 { gems309 += 20 }
+                if tier == 5 { gems309 += 50; mats304[5] += 10 }
+                if tier == 6 { gems309 += 120; mats304[5] += 20 }
+            }
+            guildMsg310 = "👹 公會Boss結算：今日開咗\(attempts)場，只計最大傷害嗰場：輸出\(my)\n全公會總輸出：\(total)\n達第\(tier)階\n個人貢獻+\(personal)\n開Boss扣貢獻-\(deduct)（參戰勇者總等級\(lvSum)x0.5，應扣\(owe)）"
+                + (waived > 0 ? "\n唔夠扣免除\(waived)" : "")
+            lastLog304 = "👹 公會Boss 22:00結算完成"
+            guildBossDaily310[0] = 0
+            guildBossDaily310[1] = 0
+            guildBossDaily310[2] = 0
+            guildBossDaily310[3] = 0
+            guildBossDaily310[4] = 0
+            if !guildDone {
+                Task {
+                    _ = await GuildService310.postChat(
+                        guildId: g.id, name: guildName310(),
+                        text: "[結算292] \(Int(cycle)) \(tier) \(total)")
+                }
+            }
+        }
+        save304()
+    }
+    // 冒險團:4勇者,出發後無敵(離開村莊),獎勵每勇者一份用戶確數
+    private func advReward310(hours: Int) -> (Int, Int, String) {
+        switch hours {
+        case 1: return (20000, 50, "")
+        case 2: return (50000, 110, "")
+        case 4: return (110000, 200, "+隨機3枝增益藥水")
+        case 6: return (170000, 350, "+洗煉券1-3張")
+        default: return (400000, 750, "+鑽石小包")
+        }
+    }
+    private func restoreAdv310() {
+        let raw = UserDefaults.standard.string(
+            forKey: "guild_adv_heroes310") ?? ""
+        if guildAdv310[0] > 0 && !raw.isEmpty {
+            let ids = Set(raw.split(separator: ",")
+                .compactMap { Int($0) })
+            for i in heroes.indices where ids.contains(heroes[i].id) {
+                heroes[i].state304 = "adv310"
+            }
+        }
+    }
+    private func departAdv310() {
+        guard myGuild310 != nil else { return }
+        guard guildAdv310[0] == 0 else {
+            guildMsg310 = "已經有冒險團出發咗，返嚟領獎先再出發"
+            return
+        }
+        guard advSel310.count == 4 else {
+            guildMsg310 = "冒險團要啱啱4隻勇者，而家揀咗\(advSel310.count)隻"
+            return
+        }
+        // iOS未有轉生系統,勇者轉生數當0,4/6/12小時門檻暫時達唔到,唔扮達到
+        if advHours310 >= 4 {
+            guildMsg310 = "⚠️ \(advHours310)小時要轉生勇者（4h最少3隻1轉、6h最少1隻3轉99級、12h最少2隻3轉99級），iOS轉生系統未搬，暫時出發唔到，唔扣任何嘢"
+            return
+        }
+        let ids = Array(advSel310)
+        for i in heroes.indices where advSel310.contains(heroes[i].id) {
+            heroes[i].state304 = "adv310"
+            let mid = mons.firstIndex {
+                $0.aggroHero308 == i
+            }
+            if let mid { mons[mid].aggroHero308 = -1 }
+        }
+        let now = Date().timeIntervalSince1970
+        guildAdv310 = [now + Double(advHours310 * 3600),
+                       Double(advHours310), 4, 0, now,
+                       Double(advHours310), 0, 0]
+        UserDefaults.standard.set(
+            ids.map(String.init).joined(separator: ","),
+            forKey: "guild_adv_heroes310")
+        let r = advReward310(hours: advHours310)
+        guildMsg310 = "⚔️ 冒險團4隻勇者出發\(advHours310)小時，出發後無敵唔俾打，獎勵每勇者DaY幣\(r.0)+貢獻\(r.1)\(r.2)，合共x4"
+        lastLog304 = guildMsg310
+        advSel310 = []
+        save304()
+    }
+    private func claimAdv310() {
+        guard let g = myGuild310, guildAdv310[0] > 0 else { return }
+        guard Date().timeIntervalSince1970 >= guildAdv310[0] else {
+            let left = Int(guildAdv310[0]
+                - Date().timeIntervalSince1970)
+            guildMsg310 = "冒險團未返，仲有\(left / 3600)小時\(left % 3600 / 60)分鐘"
+            return
+        }
+        let hours = Int(guildAdv310[1])
+        let count = Int(guildAdv310[2])
+        let r = advReward310(hours: hours)
+        persistGuild310(guild: g, contribDelta: r.1 * count) {
+            coins304 += r.0 * count
+            if hours == 4 {
+                for _ in 0..<(3 * count) {
+                    buffPots310[Int.random(in: 0..<3)] += 1
+                }
+            }
+            if hours == 6 {
+                guildItems310[0] += Int.random(in: 1...3) * count
+            }
+            if hours == 12 { gems309 += 20 * count }
+            for i in heroes.indices
+            where heroes[i].state304 == "adv310" {
+                heroes[i].state304 = "hunt"
+            }
+            guildAdv310 = [Double](repeating: 0, count: 8)
+            UserDefaults.standard.removeObject(
+                forKey: "guild_adv_heroes310")
+            guildMsg310 = "🎁 冒險團返村，領獎勵DaY幣\(r.0 * count)、貢獻+\(r.1 * count)\(r.2)"
+            lastLog304 = guildMsg310
+        }
+    }
+    private var guildPanel310: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🏰 公會").font(.headline)
+                Spacer()
+                Button("🔄") { loadGuild310() }
+                Button("✕") { showGuild310 = false }
+            }
+            if guildBusy310 { Text("載入中…").font(.caption) }
+            if !guildMsg310.isEmpty {
+                Text(guildMsg310).font(.caption).foregroundColor(.yellow)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    if myGuild310 == nil {
+                        guildList310
+                    } else {
+                        guildHome310
+                    }
+                }
+            }
+            .frame(maxHeight: 520)
+            HStack {
+                Spacer()
+                Button("關閉") { showGuild310 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: 360)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private var guildList310: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("我嘅名：\(guildName310())　貢獻：\(guildContrib310)")
+                .font(.caption)
+            TextField("改名（村長名）", text: $guildMyName310)
+                .textFieldStyle(.roundedBorder)
+                .foregroundColor(.black)
+            TextField("新公會名", text: $guildCreateName310)
+                .textFieldStyle(.roundedBorder)
+                .foregroundColor(.black)
+            Button("創建公會 100,000 DaY幣") { createGuild310() }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            Text("現有公會：撳加入").font(.caption.bold())
+            if guilds310.isEmpty {
+                Text(guildOnline310 ? "暫時冇公會，自己創建一個先。"
+                     : "未連線，撳🔄再試").font(.caption)
+            }
+            ForEach(guilds310) { g in
+                let cnt = guildMembersAll310.filter {
+                    $0.s("guildId") == g.id
+                }.count
+                let cap = guildCap310(g.i("level"))
+                let flag = GuildService310.flags(
+                    chat: guildChat310)[g.id] ?? "🚩"
+                HStack {
+                    Text(flag)
+                    Text("「\(GuildService310.cleanName(g.s("name")))」Lv\(g.i("level")) 成員\(cnt)/\(cap)")
+                        .font(.caption)
+                    Spacer()
+                    Button(cnt >= cap ? "已滿" : "加入") {
+                        joinGuild310(g)
+                    }
+                    .font(.caption.bold()).buttonStyle(.bordered)
+                    .disabled(cnt >= cap)
+                    .opacity(cnt >= cap ? 0.5 : 1)
+                }
+            }
+        }
+    }
+    private var guildHome310: some View {
+        let g = myGuild310!
+        let members = myMembers310.sorted {
+            $0.i("contrib") > $1.i("contrib")
+        }
+        let leader = members.first {
+            $0.s("memberId") == g.s("leader")
+        }
+        let vice = members.first {
+            $0.s("memberId") != g.s("leader")
+                && GuildService310.role(
+                    chat: guildChat310, guild: g,
+                    memberId: $0.s("memberId")) == "副會長"
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("🏰 \(GuildService310.cleanName(g.s("name"))) Lv\(g.i("level"))　成員\(members.count)/\(guildCap310(g.i("level")))")
+                .font(.subheadline.bold()).foregroundColor(.yellow)
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading) {
+                    Text("公會會長：").font(.caption)
+                    Text(leader.map {
+                        GuildService310.cleanName($0.s("name"))
+                    } ?? "未任命").font(.caption.bold())
+                }
+                VStack(alignment: .leading) {
+                    Text("公會副會長：").font(.caption)
+                    Text(vice.map {
+                        GuildService310.cleanName($0.s("name"))
+                    } ?? "未任命").font(.caption.bold())
+                }
+            }
+            Text("📢 公會公告：\(guildNotice310.isEmpty ? "捐獻加個人貢獻，公會Boss達標升公會經驗。" : guildNotice310)")
+                .font(.caption)
+            if g.s("leader") == GuildService310.memberId() {
+                TextField("改公告（本機保存，未同步）",
+                          text: $guildNotice310)
+                    .textFieldStyle(.roundedBorder)
+                    .foregroundColor(.black)
+            }
+            Text("我嘅貢獻：\(guildContrib310)　💎\(gems309)　🪙\(coins304)")
+                .font(.caption)
+            HStack(spacing: 4) {
+                ForEach(["成員", "捐獻", "聊天", "任務", "商店",
+                         "排行", "Boss", "冒險"], id: \.self) { name in
+                    let idx = ["成員", "捐獻", "聊天", "任務", "商店",
+                               "排行", "Boss", "冒險"]
+                        .firstIndex(of: name) ?? 0
+                    Button(name) { guildTab310 = idx }
+                        .font(.caption2.bold())
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(guildTab310 == idx
+                            ? Color.purple.opacity(0.85)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            guildTabBody310(g: g, members: members)
+            Button("退出公會") { leaveGuild310() }
+                .font(.caption).foregroundColor(.red)
+        }
+    }
+    @ViewBuilder
+    private func guildTabBody310(g: GuildDoc310,
+                                 members: [GuildDoc310]) -> some View {
+        switch guildTab310 {
+        case 1:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("💰 公會捐獻：暫時只加個人貢獻，撳掣先扣，儲存失敗冇扣")
+                    .font(.caption)
+                HStack(spacing: 6) {
+                    ForEach(0..<3, id: \.self) { c in
+                        Button(["DaY幣", "物資", "鑽石"][c]) {
+                            guildDonateCat310 = c
+                        }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(guildDonateCat310 == c
+                            ? Color.orange.opacity(0.9)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                    }
+                }
+                let labels = guildDonateCat310 == 0
+                    ? ["捐1000 貢獻+1", "捐1萬 貢獻+10",
+                       "捐10萬 貢獻+100", "捐100萬 貢獻+1000",
+                       "捐1000萬 貢獻+10000"]
+                    : guildDonateCat310 == 1
+                    ? ["捐藥草x100 貢獻+20", "捐木材x100 貢獻+20",
+                       "捐獸牙x50 貢獻+30", "捐鐵礦x50 貢獻+40",
+                       "捐魔晶x20 貢獻+50"]
+                    : ["捐1鑽石 貢獻+100", "捐5鑽石 貢獻+500",
+                       "捐10鑽石 貢獻+1000", "捐30鑽石 貢獻+3000",
+                       "捐100鑽石 貢獻+10000"]
+                ForEach(0..<5, id: \.self) { i in
+                    Button(labels[i]) {
+                        donate310(cat: guildDonateCat310, idx: i)
+                    }
+                    .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+        case 2:
+            VStack(alignment: .leading, spacing: 6) {
+                let msgs = guildChat310.filter {
+                    $0.s("guildId") == g.id
+                }.reversed()
+                ForEach(Array(msgs.enumerated()),
+                        id: \.offset) { _, m in
+                    if let disp = GuildService310.chatDisplay(
+                        m, myName: guildName310()) {
+                        if disp.hasPrefix("S:") {
+                            Text(String(disp.dropFirst(2)))
+                                .font(.caption2)
+                                .foregroundColor(.gray)
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Text("\(GuildService310.cleanName(m.s("name")))：\(disp)")
+                                .font(.caption)
+                        }
+                    }
+                }
+                HStack {
+                    TextField("輸入訊息", text: $guildChatInput310)
+                        .textFieldStyle(.roundedBorder)
+                        .foregroundColor(.black)
+                    Button("送出") { sendChat310() }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+            }
+        case 3:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("❗ 公會任務（每日完成5次，今日\(guildQuest310[1])/5，任務板3小時刷新）")
+                    .font(.caption.bold())
+                if guildQuest310[3] >= 0 {
+                    Text("進行中：\(guildQuest310[4])星 \(questName310(type: guildQuest310[3], star: guildQuest310[4]))"
+                        + ((guildQuest310[3] == 0
+                            || guildQuest310[3] == 1)
+                           ? "（\(questProgress310())/\(questTarget310(type: guildQuest310[3], star: guildQuest310[4]))）"
+                           : ""))
+                        .font(.caption).foregroundColor(.yellow)
+                    Button("完成/交付任務") { completeQuest310() }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                }
+                ForEach(questBoard310(), id: \.star) { q in
+                    HStack {
+                        Text(String(repeating: "⭐", count: q.star))
+                            .font(.caption2)
+                        Text("\(questName310(type: q.type, star: q.star))　貢獻+\(questReward310(star: q.star))")
+                            .font(.caption)
+                        Spacer()
+                        Button("接任務") {
+                            acceptQuest310(type: q.type,
+                                           star: q.star)
+                        }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                        .disabled(guildQuest310[3] >= 0)
+                    }
+                }
+                Button("🔄 即時刷新任務板（1鑽）") {
+                    refreshQuestBoard310()
+                }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            }
+        case 4:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("🛒 公會商店　我嘅貢獻：\(guildContrib310)")
+                    .font(.caption.bold())
+                ForEach(0..<6, id: \.self) { i in
+                    let item = Self.guildShop310[i]
+                    HStack {
+                        Text("\(item.3) \(item.0)x\(item.2)")
+                            .font(.caption)
+                        Text("擁有\(guildItems310[i])")
+                            .font(.caption2).foregroundColor(.gray)
+                        Spacer()
+                        Button("\(item.1)貢獻") {
+                            buyGuildShop310(idx: i, qty: 1)
+                        }
+                        .font(.caption.bold()).buttonStyle(.bordered)
+                        .disabled(guildContrib310 < item.1)
+                    }
+                }
+            }
+        case 5:
+            VStack(alignment: .leading, spacing: 4) {
+                Text("🏆 公會Boss輸出排行（單場最高）")
+                    .font(.caption.bold())
+                let ranked = members.sorted {
+                    $0.i("damage") > $1.i("damage")
+                }
+                ForEach(Array(ranked.enumerated()),
+                        id: \.offset) { i, m in
+                    HStack {
+                        Text(i == 0 ? "🥇" : i == 1 ? "🥈"
+                             : i == 2 ? "🥉" : "\(i + 1).")
+                        Text(GuildService310.cleanName(m.s("name")))
+                            .font(.caption).lineLimit(1)
+                        Spacer()
+                        Text("\(m.i("damage"))").font(.caption)
+                    }
+                }
+            }
+        case 6:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("👹 公會Boss暗影魔王　血量不詳　限時5分鐘")
+                    .font(.caption.bold())
+                Text("全公會總輸出達標派獎：5000萬經驗+100；6500萬經驗+300物資包；8000萬經驗+600物資包大；1億經驗+1200鑽石小包；1億5000萬經驗+2500鑽石中包稀有材料；2億經驗+5000鑽石大包稀有材料加倍機率神超獸雷電核")
+                    .font(.caption2)
+                Text("今日開咗\(Int(guildBossDaily310[2]))場，只計最大傷害嗰場：輸出\(Int(guildBossDaily310[1]))")
+                    .font(.caption)
+                if let b = mons.first(where: {
+                    $0.bossKind309 == 2
+                }) {
+                    Text("進行中，剩\(Int(b.bossLeft309) / 60):\(String(format: "%02d", Int(b.bossLeft309) % 60))，今場輸出\(guildBossDmg310.values.reduce(0, +))")
+                        .font(.caption).foregroundColor(.yellow)
+                }
+                Button("👹 開啟公會Boss（不限次數）") {
+                    openGuildBoss310()
+                }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            }
+        case 7:
+            VStack(alignment: .leading, spacing: 6) {
+                Text("⚔️ 公會冒險團（啱啱4隻勇者，獎勵每勇者一份）")
+                    .font(.caption.bold())
+                if guildAdv310[0] > 0 {
+                    let left = max(0, Int(guildAdv310[0]
+                        - Date().timeIntervalSince1970))
+                    Text("冒險中：\(Int(guildAdv310[1]))小時團，4隻勇者，剩\(left / 3600)小時\(left % 3600 / 60)分鐘，出發後無敵")
+                        .font(.caption).foregroundColor(.yellow)
+                    Button(left > 0 ? "未返嚟" : "🎁 領取獎勵") {
+                        claimAdv310()
+                    }
+                    .font(.caption.bold()).buttonStyle(.bordered)
+                } else {
+                    HStack(spacing: 4) {
+                        ForEach([1, 2, 4, 6, 12], id: \.self) { h in
+                            Button("\(h)小時") { advHours310 = h }
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(advHours310 == h
+                                    ? Color.purple.opacity(0.85)
+                                    : Color.gray.opacity(0.5))
+                                .foregroundColor(.white)
+                                .clipShape(Capsule())
+                        }
+                    }
+                    let r = advReward310(hours: advHours310)
+                    Text("每勇者獎勵：DaY幣\(r.0)+貢獻\(r.1)\(r.2)（4隻合共x4）")
+                        .font(.caption)
+                    if advHours310 == 4 {
+                        Text("門檻：最少3隻1轉勇者").font(.caption2)
+                    }
+                    if advHours310 == 6 {
+                        Text("門檻：最少1隻3轉99級勇者").font(.caption2)
+                    }
+                    if advHours310 == 12 {
+                        Text("門檻：最少2隻3轉99級勇者").font(.caption2)
+                    }
+                    ForEach(heroes) { hero in
+                        Button("\(advSel310.contains(hero.id) ? "☑️" : "⬜") 勇者\(hero.id + 1) \(Self.jobNames305[hero.job305]) Lv\(hero.lv)") {
+                            if advSel310.contains(hero.id) {
+                                advSel310.remove(hero.id)
+                            } else if advSel310.count < 4 {
+                                advSel310.insert(hero.id)
+                            }
+                        }
+                        .font(.caption).buttonStyle(.bordered)
+                    }
+                    Text("已揀\(advSel310.count)/4隻").font(.caption)
+                    Button("⚔️ 出發（出發後無敵，唔可以取消）") {
+                        departAdv310()
+                    }
+                    .font(.caption.bold()).buttonStyle(.bordered)
+                    .disabled(advSel310.count != 4)
+                }
+            }
+        default:
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(members) { m in
+                    HStack {
+                        Text(GuildService310.cleanName(m.s("name")))
+                            .font(.caption).lineLimit(1)
+                        Text(GuildService310.role(
+                            chat: guildChat310, guild: g,
+                            memberId: m.s("memberId")))
+                            .font(.caption2).foregroundColor(.yellow)
+                        Spacer()
+                        Text("貢獻\(m.i("contrib"))")
+                            .font(.caption)
+                    }
+                }
+            }
+        }
+    }
+
 }
 
 private extension String {
