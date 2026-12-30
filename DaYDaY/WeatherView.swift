@@ -1,5 +1,5 @@
 import SwiftUI
-import CoreLocation
+@preconcurrency import CoreLocation
 
 struct WeatherResponse: Decodable {
     struct Current: Decodable {

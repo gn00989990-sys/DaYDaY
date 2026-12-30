@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UIKit
-import Vision
+@preconcurrency import Vision
 import CoreImage
 
 enum HomeMode: String, CaseIterable {
@@ -1889,19 +1889,22 @@ struct DiaryView: View {
     }
     private func removeBackground295(_ i: Int) {
         keepOriginal295(i)
-        guard let img = UIImage(data: photos[i].imageData),
-              let cg = img.cgImage else { return }
+        // v296: 只傳 Data（Sendable）入 detached，唔捉 CGImage/UIImage/
+        // 畫面狀態，修 Swift concurrency 編譯錯誤。
+        let sourceData296 = photos[i].imageData
+        let photoID296 = photos[i].id
         if #available(iOS 17.0, *) {
             editNotice295 = "去背中…"
-            Task.detached(priority: .userInitiated) {
-                let out = Self.liftSubject295(cg)
-                await MainActor.run {
-                    if let out, let d = out.pngData() {
-                        if i < photos.count { photos[i].imageData = d }
-                        editNotice295 = "已去背，撳儲存先入日記"
-                    } else {
-                        editNotice295 = "去背唔成功：相入面搵唔到清楚主體，原圖冇郁"
-                    }
+            Task { @MainActor in
+                let outData = await Task.detached(priority: .userInitiated) {
+                    Self.liftSubject296(sourceData296)
+                }.value
+                if let outData,
+                   let idx = photos.firstIndex(where: { $0.id == photoID296 }) {
+                    photos[idx].imageData = outData
+                    editNotice295 = "已去背，撳儲存先入日記"
+                } else {
+                    editNotice295 = "去背唔成功：相入面搵唔到清楚主體，原圖冇郁"
                 }
             }
         } else {
@@ -1909,7 +1912,9 @@ struct DiaryView: View {
         }
     }
     @available(iOS 17.0, *)
-    nonisolated private static func liftSubject295(_ cg: CGImage) -> UIImage? {
+    nonisolated private static func liftSubject296(_ data: Data) -> Data? {
+        guard let img = UIImage(data: data), let cg = img.cgImage
+        else { return nil }
         let request = VNGenerateForegroundInstanceMaskRequest()
         let handler = VNImageRequestHandler(cgImage: cg, options: [:])
         guard (try? handler.perform([request])) != nil,
@@ -1927,7 +1932,7 @@ struct DiaryView: View {
         guard let output = filter.outputImage,
               let outCG = CIContext().createCGImage(output, from: input.extent)
         else { return nil }
-        return UIImage(cgImage: outCG)
+        return UIImage(cgImage: outCG).pngData()
     }
     private var selectedIndex: Int? {
         guard let id = selectedID else { return nil }

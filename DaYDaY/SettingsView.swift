@@ -303,7 +303,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.295").foregroundColor(.secondary)
+            Text("現在使用版本 1.296").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -418,7 +418,7 @@ struct SettingsView: View {
             Text("中斷之後要重新登入先再上載／下載，雲端備份唔會刪。")
         } // v1-277 刪.id(cloudRefresh):identity變會令List行重置彈返未登入位
     }
-    private func cloudAction(_ work: @escaping () async throws -> String) {
+    private func cloudAction(_ work: @MainActor @escaping () async throws -> String) {
         cloudBusy = true
         Task { @MainActor in
             do { message = try await work() }
@@ -437,7 +437,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.295").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.296").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
