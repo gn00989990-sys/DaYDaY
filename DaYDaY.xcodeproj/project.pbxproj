@@ -19,6 +19,7 @@
 		C28900012C00000000000001 /* Referral.swift in Sources */ = {isa = PBXBuildFile; fileRef = C28900022C00000000000002 /* Referral.swift */; };
 		D29900012C00000000000001 /* Tutorial299.swift in Sources */ = {isa = PBXBuildFile; fileRef = D29900022C00000000000002 /* Tutorial299.swift */; };
 		D30000012C00000000000001 /* SimNewUser300.swift in Sources */ = {isa = PBXBuildFile; fileRef = D30000022C00000000000002 /* SimNewUser300.swift */; };
+		D31000012C00000000000001 /* Guild310.swift in Sources */ = {isa = PBXBuildFile; fileRef = D31000022C00000000000002 /* Guild310.swift */; };
 		C28900032C00000000000003 /* isekai_a.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900042C00000000000004 /* isekai_a.mp4 */; };
 		C28900052C00000000000005 /* isekai_b.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900062C00000000000006 /* isekai_b.mp4 */; };
 		C28900072C00000000000007 /* isekai_c.mp4 in Resources */ = {isa = PBXBuildFile; fileRef = C28900082C00000000000008 /* isekai_c.mp4 */; };
@@ -39,6 +40,7 @@
 		C28900022C00000000000002 /* Referral.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Referral.swift; sourceTree = "<group>"; };
 		D29900022C00000000000002 /* Tutorial299.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tutorial299.swift; sourceTree = "<group>"; };
 		D30000022C00000000000002 /* SimNewUser300.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimNewUser300.swift; sourceTree = "<group>"; };
+		D31000022C00000000000002 /* Guild310.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Guild310.swift; sourceTree = "<group>"; };
 		C28900042C00000000000004 /* isekai_a.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_a.mp4; sourceTree = "<group>"; };
 		C28900062C00000000000006 /* isekai_b.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_b.mp4; sourceTree = "<group>"; };
 		C28900082C00000000000008 /* isekai_c.mp4 */ = {isa = PBXFileReference; lastKnownFileType = file; path = isekai_c.mp4; sourceTree = "<group>"; };
@@ -63,6 +65,7 @@
 				C28900022C00000000000002 /* Referral.swift */,
 				D29900022C00000000000002 /* Tutorial299.swift */,
 				D30000022C00000000000002 /* SimNewUser300.swift */,
+				D31000022C00000000000002 /* Guild310.swift */,
 				C28900042C00000000000004 /* isekai_a.mp4 */,
 				C28900062C00000000000006 /* isekai_b.mp4 */,
 				C28900082C00000000000008 /* isekai_c.mp4 */,
@@ -139,6 +142,7 @@
 				C28900012C00000000000001 /* Referral.swift in Sources */,
 				D29900012C00000000000001 /* Tutorial299.swift in Sources */,
 				D30000012C00000000000001 /* SimNewUser300.swift in Sources */,
+				D31000012C00000000000001 /* Guild310.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -196,14 +200,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 153;
+				CURRENT_PROJECT_VERSION = 154;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.309;
+				MARKETING_VERSION = 1.310;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -219,14 +223,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 153;
+				CURRENT_PROJECT_VERSION = 154;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.309;
+				MARKETING_VERSION = 1.310;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
