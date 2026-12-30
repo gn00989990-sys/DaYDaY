@@ -152,6 +152,23 @@ final class PlayerView289: UIView {
 // (130+20lv)%,CD max(1,22-2lv)。半徑換算跟v305:
 // Android座標/410正規化,估算未驗證。治療/減傷/嘲諷/
 // passive全部真效果,友方AoE唔打友軍。
+// v307 iOS城鎮裝備商店地基(第4步第一批):商店等級/武器店/
+// 防具店建築、目錄裝備入倉、勇者換裝、買藥水、村長收支。
+// 數值跟Android原文:W_NAMES/W_BONUS/W_PRICE頭8件(野獸/狂獸
+// 製造裝未做),防具價=武器價x85%四捨五入,A_BONUS頭8件;
+// 建築重建300,升級費250x級+120x級x(級-1)/2+150,建築唔可
+// 超越商店等級,商店升級250x商店等級;解鎖件數=建築等級(上限8);
+// 換裝費equipFee公式:武器((基礎x其他x2)+造價)+稅,防具
+// ((其他/5)x2x基礎+造價)+稅,稅率=商店等級%,造價=鍛造
+// 材料x收購價(DROP_BUY藥草5膠4木3牙8鐵10魔晶30血20),
+// 目錄裝其他=0所以換裝費=造價連稅;舊裝換走消失唔返倉
+// (Android換裝警告原文規則)。藥水150DaY幣回150,勇者
+// 少過5支補到10支自己俾錢入村長袋,取代瞓旅館免費補滿;
+// 打怪DaY幣跟Android入勇者袋(舊版入村長係簡化,今次改正),
+// 材料照舊直接入村倉(收購未搬)。波波自選:鍛造/製造未做,
+// 村長用目錄價買裝備入倉代替鍛造扣材料;龍骨劍/龍鱗甲
+// 暫用目錄固定基礎值55/35,隨機屬性/特殊未搬;現有勇者
+// 遷移俾40DaY幣起步(Android新勇者40+隨機0-60)。
 struct TownView: View {
     var onExit287: () -> Void = {}
     private struct Hero304: Identifiable {
@@ -184,6 +201,11 @@ struct TownView: View {
         var galeAtkPct306 = 0
         var galeMovePct306 = 0
         var galeLeft306 = 0.0
+        var gold307 = 40
+        var weaponIdx307 = -1
+        var armorIdx307 = -1
+        var weaponBonus307 = 0
+        var armorBonus307 = 0
         var maxEnergy304: Int { 100 + (lv / 10) * 20 }
         var expNeed304: Int { lv * 50 }
         var effAtk305: Int {
@@ -237,10 +259,19 @@ struct TownView: View {
         var energy: Double; var potions: Int
         var job305: Int? = nil // v304舊檔冇呢欄,讀到nil行migration
         var skillLvs305: [Int]? = nil
+        var gold307: Int? = nil // v306舊檔冇,遷移俾40起步
+        var weaponIdx307: Int? = nil
+        var armorIdx307: Int? = nil
+        var weaponBonus307: Int? = nil
+        var armorBonus307: Int? = nil
     }
     private struct TownSave304: Codable {
         var heroes: [HeroSave304]
         var coins: Int; var mats: [Int]; var kills: Int
+        var shopLv307: Int? = nil
+        var buildLv307: [Int]? = nil // [武器店,防具店]
+        var weaponStock307: [Int]? = nil
+        var armorStock307: [Int]? = nil
     }
     private static let dropNames304 = ["藥草", "史萊姆膠", "木材", "獸牙",
                                        "鐵礦", "魔晶", "怪獸的血"]
@@ -250,6 +281,16 @@ struct TownView: View {
     private static let jobBase305 = [(14, 120, 5), (11, 135, 10),
                                      (10, 70, 4), (12, 40, 2),
                                      (10, 115, 2)] // [攻,血,防] Android原文
+    // v307 裝備目錄跟Android頭8件(野獸/狂獸製造裝未做)
+    private static let weaponNames307 = ["木劍", "青銅劍", "精鋼劍",
+        "烈焰劍", "寒冰劍", "雷霆劍", "秘銀劍", "龍骨劍"]
+    private static let weaponBonus307 = [3, 8, 14, 20, 26, 33, 42, 55]
+    private static let weaponPrice307 = [40, 120, 240, 420, 650,
+                                         950, 1400, 2200]
+    private static let armorNames307 = ["布甲", "藤甲", "鎖子甲",
+        "烈焰甲", "寒冰甲", "雷霆甲", "秘銀甲", "龍鱗甲"]
+    private static let armorBonus307 = [2, 5, 9, 13, 17, 21, 27, 35]
+    private static let dropBuy307 = [5, 4, 3, 8, 10, 30, 20]
     // 技能說明用用戶原文全文,唔縮寫
     private static let skillNames305: [Int: [String]] = [
         0: ["乾坤一擲", "連擊", "不屈意志", "🌟 劍術奧義"],
@@ -303,6 +344,13 @@ struct TownView: View {
     @State private var lastLog304 = ""
     @State private var selectedHero304: Int? = nil
     @State private var showWarehouse304 = false
+    @State private var showShop307 = false
+    @State private var shopHero307 = 0
+    @State private var shopMsg307 = ""
+    @State private var shopLv307 = 1
+    @State private var buildLv307 = [0, 0]
+    @State private var weaponStock307 = [Int](repeating: 0, count: 8)
+    @State private var armorStock307 = [Int](repeating: 0, count: 8)
     @State private var loaded304 = false
     @State private var nextMonId286 = 0
     @State private var tickCount289 = 0
@@ -370,6 +418,12 @@ struct TownView: View {
                                         .background(Color.black.opacity(0.35))
                                         .foregroundColor(.white).clipShape(Capsule())
                                 }
+                                Button { showShop307.toggle() } label: {
+                                    Text("🏪 商店").font(.caption.bold())
+                                        .padding(.horizontal, 10).padding(.vertical, 5)
+                                        .background(Color.black.opacity(0.35))
+                                        .foregroundColor(.white).clipShape(Capsule())
+                                }
                                 Button { showWarehouse304.toggle() } label: {
                                     Text("🎁 倉庫").font(.caption.bold())
                                         .padding(.horizontal, 10).padding(.vertical, 5)
@@ -395,6 +449,9 @@ struct TownView: View {
                         .padding(8)
                         if showWarehouse304 {
                             warehousePanel304
+                        }
+                        if showShop307 {
+                            shopPanel307
                         }
                         if let sel = selectedHero304,
                            let hero = heroes.first(where: { $0.id == sel }) {
@@ -434,7 +491,17 @@ struct TownView: View {
             ForEach(0..<7, id: \.self) { i in
                 Text("\(Self.dropNames304[i]) x\(mats304[i])")
             }
-            Text("材料打怪直接入倉;收購/製造未開放")
+            Text("🏪 商店 Lv\(shopLv307)　⚔️ 武器店 Lv\(buildLv307[0])　🛡️ 防具店 Lv\(buildLv307[1])")
+                .font(.caption)
+            Text("倉庫武器：" + (0..<8).filter { weaponStock307[$0] > 0 }
+                .map { "\(Self.weaponNames307[$0])x\(weaponStock307[$0])" }
+                .joined(separator: "、").ifEmpty307("冇"))
+                .font(.caption)
+            Text("倉庫防具：" + (0..<8).filter { armorStock307[$0] > 0 }
+                .map { "\(Self.armorNames307[$0])x\(armorStock307[$0])" }
+                .joined(separator: "、").ifEmpty307("冇"))
+                .font(.caption)
+            Text("材料打怪直接入倉;收購/製造/洗煉/飾物未開放")
                 .font(.caption).foregroundColor(.secondary)
         }
         .padding(16)
@@ -442,6 +509,254 @@ struct TownView: View {
         .background(Color.black.opacity(0.8))
         .foregroundColor(.white)
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+
+    // v307 商店:80%透明圓角浮窗,紅關閉掣右下
+    private func armorPrice307(_ idx: Int) -> Int {
+        Int((Double(Self.weaponPrice307[idx]) * 0.85).rounded())
+    }
+    private func equipMats307(kind: Int, idx: Int) -> [(Int, Int)] {
+        // Android equipMats:武器鐵礦+木材,防具獸牙+木材,高級加魔晶
+        if kind == 0 {
+            return idx >= 4
+                ? [(4, (1 + idx) * 2), (2, (idx + 2) / 2 * 2),
+                   (5, (idx - 3) * 2)]
+                : [(4, (1 + idx) * 2), (2, (idx + 2) / 2 * 2)]
+        }
+        return idx >= 4
+            ? [(3, (1 + idx) * 2), (2, (idx + 2) / 2 * 2),
+               (5, (idx - 3) * 2)]
+            : [(3, (1 + idx) * 2), (2, (idx + 2) / 2 * 2)]
+    }
+    private func equipFee307(kind: Int, idx: Int) -> Int {
+        // Android equipFee目錄裝(其他=0):造價連商店稅,稅率=商店等級%
+        let cost = equipMats307(kind: kind, idx: idx)
+            .reduce(0) { $0 + $1.1 * Self.dropBuy307[$1.0] }
+        return max(1, Int((Double(cost)
+            * (1 + Double(shopLv307) / 100)).rounded()))
+    }
+    private func buildCost307(_ kind: Int) -> Int {
+        // Android buildCost:重建300,升級250x級+120x級x(級-1)/2+150
+        if buildLv307[kind] >= 10 { return -1 }
+        if buildLv307[kind] == 0 { return 300 }
+        let lv = buildLv307[kind]
+        return 250 * lv + 120 * lv * (lv - 1) / 2 + 150
+    }
+    private func upgradeShop307() {
+        let cost = 250 * shopLv307
+        guard coins304 >= cost else {
+            shopMsg307 = "村長唔夠錢升商店：要\(cost)DaY幣，差\(cost - coins304)"
+            return
+        }
+        coins304 -= cost
+        shopLv307 += 1
+        shopMsg307 = "🏪 商店升到 Lv\(shopLv307)（-\(cost)DaY幣）"
+        lastLog304 = shopMsg307
+        save304()
+    }
+    private func upgradeBuild307(_ kind: Int) {
+        let name = kind == 0 ? "武器店" : "防具店"
+        let cost = buildCost307(kind)
+        guard cost >= 0 else {
+            shopMsg307 = "\(name)已滿級（10級），唔收錢"
+            return
+        }
+        guard buildLv307[kind] + 1 <= shopLv307 else {
+            shopMsg307 = "\(name)唔可以超越商店等級，先升商店（商店Lv\(shopLv307)）"
+            return
+        }
+        guard coins304 >= cost else {
+            shopMsg307 = "村長唔夠錢\(buildLv307[kind] == 0 ? "重建" : "升級")\(name)：要\(cost)DaY幣，差\(cost - coins304)"
+            return
+        }
+        coins304 -= cost
+        buildLv307[kind] += 1
+        shopMsg307 = "🏗️ \(name)\(buildLv307[kind] == 1 ? "重建完成" : "升到 Lv\(buildLv307[kind])")，解鎖\(min(8, buildLv307[kind]))/8件（-\(cost)DaY幣）"
+        lastLog304 = shopMsg307
+        save304()
+    }
+    private func buyEquipToWarehouse307(kind: Int, idx: Int) {
+        let name = kind == 0 ? Self.weaponNames307[idx]
+            : Self.armorNames307[idx]
+        guard idx < min(8, buildLv307[kind]) else {
+            shopMsg307 = "「\(name)」未解鎖，需要\(kind == 0 ? "武器店" : "防具店") Lv\(idx + 1)"
+            return
+        }
+        let price = kind == 0 ? Self.weaponPrice307[idx]
+            : armorPrice307(idx)
+        guard coins304 >= price else {
+            shopMsg307 = "村長唔夠錢買「\(name)」入倉：要\(price)DaY幣，差\(price - coins304)，冇扣錢"
+            return
+        }
+        coins304 -= price
+        if kind == 0 { weaponStock307[idx] += 1 }
+        else { armorStock307[idx] += 1 }
+        shopMsg307 = "🛒 村長買「\(name)」入倉（-\(price)DaY幣）"
+        lastLog304 = shopMsg307
+        save304()
+    }
+    private func equipFromWarehouse307(kind: Int, idx: Int) {
+        guard let hi = heroes.firstIndex(where: { $0.id == shopHero307 })
+        else { return }
+        let name = kind == 0 ? Self.weaponNames307[idx]
+            : Self.armorNames307[idx]
+        let stock = kind == 0 ? weaponStock307[idx] : armorStock307[idx]
+        guard stock > 0 else {
+            shopMsg307 = "倉庫冇「\(name)」，先買入倉"
+            return
+        }
+        let curIdx = kind == 0 ? heroes[hi].weaponIdx307
+            : heroes[hi].armorIdx307
+        guard curIdx != idx else {
+            shopMsg307 = "勇者\(hi + 1)已經裝緊「\(name)」"
+            return
+        }
+        let fee = equipFee307(kind: kind, idx: idx)
+        guard heroes[hi].gold307 >= fee else {
+            shopMsg307 = "勇者\(hi + 1)唔夠錢換裝：身上\(heroes[hi].gold307)DaY幣，換裝費\(fee)，差\(fee - heroes[hi].gold307)，冇扣錢"
+            return
+        }
+        heroes[hi].gold307 -= fee
+        coins304 = min(999_999_999, coins304 + fee)
+        if kind == 0 {
+            weaponStock307[idx] -= 1
+            heroes[hi].atk += Self.weaponBonus307[idx]
+                - heroes[hi].weaponBonus307
+            heroes[hi].weaponBonus307 = Self.weaponBonus307[idx]
+            heroes[hi].weaponIdx307 = idx
+        } else {
+            armorStock307[idx] -= 1
+            heroes[hi].def += Self.armorBonus307[idx]
+                - heroes[hi].armorBonus307
+            heroes[hi].armorBonus307 = Self.armorBonus307[idx]
+            heroes[hi].armorIdx307 = idx
+        }
+        shopMsg307 = "⚔️ 勇者\(hi + 1)俾\(fee)DaY幣換裝費，換上「\(name)」（舊裝消失唔返倉）"
+        lastLog304 = shopMsg307
+        save304()
+    }
+    private func buyPotion307(heroId: Int) {
+        guard let hi = heroes.firstIndex(where: { $0.id == heroId })
+        else { return }
+        guard heroes[hi].potions < 10 else {
+            shopMsg307 = "勇者\(hi + 1)藥水已補滿10支"
+            return
+        }
+        guard heroes[hi].gold307 >= 150 else {
+            shopMsg307 = "勇者\(hi + 1)唔夠錢買藥水：身上\(heroes[hi].gold307)DaY幣，要150，差\(150 - heroes[hi].gold307)，冇扣錢"
+            return
+        }
+        heroes[hi].gold307 -= 150
+        coins304 = min(999_999_999, coins304 + 150)
+        heroes[hi].potions += 1
+        shopMsg307 = "🧪 勇者\(hi + 1)買藥水（-150DaY幣入村長袋，現有\(heroes[hi].potions)支）"
+        lastLog304 = shopMsg307
+        save304()
+    }
+
+    private func buildBtnText307(_ kind: Int) -> String {
+        let name = kind == 0 ? "武器店" : "防具店"
+        let act = buildLv307[kind] == 0 ? "重建" : "升級"
+        let cost = buildCost307(kind)
+        let costText = cost < 0 ? "滿級" : "\(cost)DaY幣"
+        return "\(act)\(name)Lv\(buildLv307[kind])（\(costText)）"
+    }
+    private var shopPanel307: some View {
+        ScrollView {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("🏪 商店 Lv\(shopLv307)").font(.headline)
+                Spacer()
+                Text("村長🪙\(coins304)").font(.caption.bold())
+            }
+            Text("建築唔可以超越商店等級；洗煉/飾物/製造未開放")
+                .font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 6) {
+                Button("升級商店（\(250 * shopLv307)DaY幣）") {
+                    upgradeShop307()
+                }
+                Button(buildBtnText307(0)) { upgradeBuild307(0) }
+                Button(buildBtnText307(1)) { upgradeBuild307(1) }
+            }
+            .font(.caption.bold())
+            .buttonStyle(.bordered)
+            HStack(spacing: 6) {
+                Text("換裝勇者：").font(.caption.bold())
+                ForEach(heroes) { hero in
+                    Button("\(hero.id + 1)") { shopHero307 = hero.id }
+                        .font(.caption.bold())
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(shopHero307 == hero.id
+                            ? Color.green.opacity(0.7)
+                            : Color.gray.opacity(0.5))
+                        .foregroundColor(.white).clipShape(Capsule())
+                }
+            }
+            if let hero = heroes.first(where: { $0.id == shopHero307 }) {
+                Text("勇者\(hero.id + 1) \(Self.jobNames305[hero.job305])　🪙\(hero.gold307)　⚔️\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")　🛡️\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")　🧪x\(hero.potions)")
+                    .font(.caption)
+                Button("🧪 勇者\(hero.id + 1)買藥水（150DaY幣，回150，上限10支）") {
+                    buyPotion307(heroId: hero.id)
+                }
+                .font(.caption.bold()).buttonStyle(.bordered)
+            }
+            if !shopMsg307.isEmpty {
+                Text(shopMsg307).font(.caption).foregroundColor(.yellow)
+            }
+            Text("⚔️ 武器店（已解鎖\(min(8, buildLv307[0]))/8）")
+                .font(.subheadline.bold())
+            ForEach(0..<8, id: \.self) { idx in
+                equipRow307(kind: 0, idx: idx)
+            }
+            Text("🛡️ 防具店（已解鎖\(min(8, buildLv307[1]))/8）")
+                .font(.subheadline.bold())
+            ForEach(0..<8, id: \.self) { idx in
+                equipRow307(kind: 1, idx: idx)
+            }
+            HStack {
+                Spacer()
+                Button("關閉") { showShop307 = false }
+                    .font(.caption.bold())
+                    .padding(.horizontal, 14).padding(.vertical, 6)
+                    .background(Color.red.opacity(0.85))
+                    .foregroundColor(.white).clipShape(Capsule())
+            }
+        }
+        .padding(16)
+        }
+        .frame(maxWidth: 350, maxHeight: 560)
+        .background(Color.black.opacity(0.8))
+        .foregroundColor(.white)
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+    private func equipRow307(kind: Int, idx: Int) -> some View {
+        let locked = idx >= min(8, buildLv307[kind])
+        let name = kind == 0 ? Self.weaponNames307[idx]
+            : Self.armorNames307[idx]
+        let bonus = kind == 0 ? Self.weaponBonus307[idx]
+            : Self.armorBonus307[idx]
+        let price = kind == 0 ? Self.weaponPrice307[idx]
+            : armorPrice307(idx)
+        let stock = kind == 0 ? weaponStock307[idx] : armorStock307[idx]
+        return HStack(alignment: .top, spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("\(locked ? "🔒 " : "")\(name)　\(kind == 0 ? "攻擊" : "防禦")+\(bonus)　倉x\(stock)")
+                    .font(.caption.bold())
+                Text(locked
+                     ? "需要\(kind == 0 ? "武器店" : "防具店") Lv\(idx + 1) 先解鎖"
+                     : "買入倉\(price)DaY幣（村長俾）・換裝費\(equipFee307(kind: kind, idx: idx))DaY幣（勇者俾村長）")
+                    .font(.caption2).foregroundColor(.white.opacity(0.85))
+            }
+            Spacer()
+            VStack(spacing: 4) {
+                Button("買入倉") { buyEquipToWarehouse307(kind: kind, idx: idx) }
+                    .disabled(locked)
+                Button("換裝") { equipFromWarehouse307(kind: kind, idx: idx) }
+                    .disabled(locked || stock <= 0)
+            }
+            .font(.caption.bold()).buttonStyle(.bordered)
+        }
     }
 
     private func heroPanel304(_ hero: Hero304) -> some View {
@@ -471,7 +786,8 @@ struct TownView: View {
             hpBar286(frac: hero.lv >= 99 ? 1
                      : Double(hero.exp) / Double(max(1, hero.expNeed304)),
                      color: .blue)
-            Text("🧪 藥水 x\(hero.potions)（回150，血<60%自動飲）")
+            Text("🪙 勇者DaY幣 \(hero.gold307)　🧪 藥水 x\(hero.potions)（150DaY幣/支，回150，血<60%自動飲，少過5支自己買補到10）")
+            Text("⚔️ 武器：\(hero.weaponIdx307 >= 0 ? Self.weaponNames307[hero.weaponIdx307] : "冇")（攻擊+\(hero.weaponBonus307)）　🛡️ 防具：\(hero.armorIdx307 >= 0 ? Self.armorNames307[hero.armorIdx307] : "冇")（防禦+\(hero.armorBonus307)）")
             if hero.holyLeft306 > 0 {
                 Text("✨ 聖光守護：減傷\(hero.holyReduce306)% 剩\(Int(hero.holyLeft306))秒")
                     .font(.caption).foregroundColor(.yellow)
@@ -501,12 +817,12 @@ struct TownView: View {
                     skillRow305(hero: hero, slot: slot,
                                 name: names[slot], desc: descs[slot])
                 }
-                Text("修練所未開放，暫時直接加點；裝備未開放")
+                Text("修練所未開放，暫時直接加點；換裝去🏪商店，舊裝換走會消失唔返倉")
                     .font(.caption).foregroundColor(.secondary)
             } else {
                 Text("\(Self.jobNames305[hero.job305])技能：未開放（之後批次先做），而家淨普攻")
                     .font(.caption).foregroundColor(.secondary)
-                Text("裝備：未開放")
+                Text("換裝去🏪商店，舊裝換走會消失唔返倉")
                     .font(.caption).foregroundColor(.secondary)
             }
         }
@@ -592,9 +908,17 @@ struct TownView: View {
                             def: $0.def, lv: $0.lv, exp: $0.exp,
                             energy: $0.energy, potions: $0.potions,
                             job305: $0.job305,
-                            skillLvs305: $0.skillLvs305)
+                            skillLvs305: $0.skillLvs305,
+                            gold307: $0.gold307,
+                            weaponIdx307: $0.weaponIdx307,
+                            armorIdx307: $0.armorIdx307,
+                            weaponBonus307: $0.weaponBonus307,
+                            armorBonus307: $0.armorBonus307)
             },
-            coins: coins304, mats: mats304, kills: kills286)
+            coins: coins304, mats: mats304, kills: kills286,
+            shopLv307: shopLv307, buildLv307: buildLv307,
+            weaponStock307: weaponStock307,
+            armorStock307: armorStock307)
         if let data = try? JSONEncoder().encode(save) {
             UserDefaults.standard.set(data, forKey: "town304_save_v1")
         }
@@ -608,6 +932,16 @@ struct TownView: View {
         else { return }
         coins304 = max(0, save.coins)
         kills286 = max(0, save.kills)
+        shopLv307 = max(1, save.shopLv307 ?? 1)
+        if let bl = save.buildLv307, bl.count == 2 {
+            buildLv307 = bl.map { min(10, max(0, $0)) }
+        }
+        if let ws = save.weaponStock307, ws.count == 8 {
+            weaponStock307 = ws.map { max(0, $0) }
+        }
+        if let ars = save.armorStock307, ars.count == 8 {
+            armorStock307 = ars.map { max(0, $0) }
+        }
         if save.mats.count == 7 {
             mats304 = save.mats.map { max(0, $0) }
         }
@@ -640,6 +974,15 @@ struct TownView: View {
             heroes[i].energy = min(Double(heroes[i].maxEnergy304),
                                    max(0, s.energy))
             heroes[i].potions = max(0, s.potions)
+            heroes[i].gold307 = max(0, s.gold307 ?? 40)
+            heroes[i].weaponIdx307 = (s.weaponIdx307 ?? -1) >= 0
+                && (s.weaponIdx307 ?? -1) < 8 ? (s.weaponIdx307 ?? -1) : -1
+            heroes[i].armorIdx307 = (s.armorIdx307 ?? -1) >= 0
+                && (s.armorIdx307 ?? -1) < 8 ? (s.armorIdx307 ?? -1) : -1
+            heroes[i].weaponBonus307 = heroes[i].weaponIdx307 >= 0
+                ? max(0, s.weaponBonus307 ?? 0) : 0
+            heroes[i].armorBonus307 = heroes[i].armorIdx307 >= 0
+                ? max(0, s.armorBonus307 ?? 0) : 0
         }
     }
 
@@ -692,7 +1035,7 @@ struct TownView: View {
         // 尾刀先有經驗/DaY幣/掉落,跟Android森林區(zone0)公式
         let gold = 8 + Int.random(in: 0..<18) + tier * 6
         let expGain = 10 + tier * 8
-        coins304 = min(999_999_999, coins304 + gold)
+        heroes[hi].gold307 = min(999_999_999, heroes[hi].gold307 + gold) // Android:打怪DaY幣入勇者袋
         heroes[hi].exp += expGain
         let drop: Int
         switch tier {
@@ -711,7 +1054,7 @@ struct TownView: View {
             mats304[6] += 1
         }
         lastLog304 = "勇者\(hi + 1) 打贏\(Self.monNames304[tier])，"
-            + "+\(gold) DaY幣、經驗\(expGain)、"
+            + "+\(gold) DaY幣入勇者袋、經驗\(expGain)、"
             + "「\(Self.dropNames304[drop])」x\(dropQty)"
         while heroes[hi].lv < 99
                 && heroes[hi].exp >= heroes[hi].expNeed304 {
@@ -1188,7 +1531,7 @@ struct TownView: View {
                     0, heroes[hi].skillCds305[slot] - dt)
             }
             heroes[hi].buffLeft305 = max(0, heroes[hi].buffLeft305 - dt)
-            // 旅館休息:每秒回20%血+0.5精力,滿晒先出,補藥水到5
+            // 旅館休息:每秒回20%血+0.5精力,滿晒先出;藥水自己買
             if heroes[hi].state304 == "rest" {
                 heroes[hi].moving289 = false
                 heroes[hi].hp = min(heroes[hi].maxHp,
@@ -1199,7 +1542,21 @@ struct TownView: View {
                     heroes[hi].energy + 0.5 * dt)
                 if heroes[hi].hp >= heroes[hi].maxHp
                     && heroes[hi].energy >= Double(heroes[hi].maxEnergy304) {
-                    heroes[hi].potions = max(heroes[hi].potions, 5)
+                    // Android shopVisit:藥水少過5支自己買補到10,
+                    // 150DaY幣/支入村長袋,唔夠錢唔買唔扣負數
+                    if heroes[hi].potions < 5 {
+                        var bought307 = 0
+                        while heroes[hi].potions < 10
+                                && heroes[hi].gold307 >= 150 {
+                            heroes[hi].gold307 -= 150
+                            coins304 = min(999_999_999, coins304 + 150)
+                            heroes[hi].potions += 1
+                            bought307 += 1
+                        }
+                        if bought307 > 0 {
+                            lastLog304 = "🧪 勇者\(hi + 1) 自己買咗\(bought307)支藥水（\(bought307 * 150)DaY幣入村長袋，現有\(heroes[hi].potions)支）"
+                        }
+                    }
                     heroes[hi].state304 = "hunt"
                 }
                 continue
@@ -1332,5 +1689,11 @@ struct TownView: View {
             }
         }
         if tickCount289 % 10 == 0 { save304() }
+    }
+}
+
+private extension String {
+    func ifEmpty307(_ fallback: String) -> String {
+        isEmpty ? fallback : self
     }
 }
