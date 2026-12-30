@@ -81,7 +81,7 @@ struct SettingsView: View {
                                 Text(store.data.settings.shiftEnabled ? "關閉" : "開啟")
                                     .bold().foregroundColor(.red)
                                     .padding(.horizontal, 18).padding(.vertical, 14)
-                                    .background(Color.white.opacity(0.85))
+                                    .background(Color(.systemBackground).opacity(0.85))
                                     .clipShape(RoundedRectangle(cornerRadius: 22))
                             }
                             .buttonStyle(.plain)
@@ -213,7 +213,7 @@ struct SettingsView: View {
                 Text("🎁\n推薦").font(.caption).bold().multilineTextAlignment(.center)
                     .foregroundColor(.orange)
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color.white.opacity(0.9))
+                    .background(Color(.systemBackground).opacity(0.9))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain)
             NavigationLink {
@@ -223,7 +223,7 @@ struct SettingsView: View {
                 Text("💰\n支持開發者").font(.caption).bold().multilineTextAlignment(.center)
                     .foregroundColor(.pink)
                     .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background(Color.white.opacity(0.9))
+                    .background(Color(.systemBackground).opacity(0.9))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain)
             Spacer()
@@ -303,7 +303,7 @@ struct SettingsView: View {
     private var aboutSection287: some View {
         Section("關於") {
             Text("DaYDaY 班表月曆 iOS")
-            Text("現在使用版本 1.293").foregroundColor(.secondary)
+            Text("現在使用版本 1.295").foregroundColor(.secondary)
             if store.data.settings.testModeFree {
                 Text("🧪 測試模式免費進行中").font(.caption).foregroundColor(.secondary)
             }
@@ -326,10 +326,26 @@ struct SettingsView: View {
             // 同中斷(彈確認)。每粒加.borderless先各自反應。
             // 排版跟用戶批:上載/下載一行,重新連接一行,
             // 中斷紅色獨立一行擺最底,間距拉開。
+            // v295 自動上傳開關（兩朵雲各自獨立）；閂咗就手動上載
+            Toggle("自動上傳", isOn: Binding(
+                get: { store.cloudAutoUploadOn295(provider) },
+                set: { v in
+                    if provider == .googleDrive {
+                        store.data.settings.cloudAutoUploadGoogle295 = v
+                    } else {
+                        store.data.settings.cloudAutoUploadDropbox295 = v
+                    }
+                }))
+                .buttonStyle(.borderless)
+            if store.cloudAutoUploadOn295(provider) && connected
+                && !store.cloudFirstCheckDone295(provider) {
+                Text("首次連接未檢查：為免空資料覆蓋雲端備份，自動上傳暫停。請先手動上載一次，或下載還原雲端備份。")
+                    .font(.caption).foregroundColor(.orange)
+            }
             VStack(alignment: .leading, spacing: 14) {
                 if connected {
                   HStack(spacing: 28) {
-                    Button("上載備份") { cloudAction { try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); return "已上載去 \(provider.displayName)" } }
+                    Button("上載備份") { cloudAction { guard !store.isLocalEmpty295 else { return "本機資料係空，唔上傳，驚覆蓋雲端備份" }; try await CloudSync.shared.uploadBackup(store.exportData() ?? Data(), to: provider); store.markCloudFirstCheckDone295(provider); return "已上載去 \(provider.displayName)" } }
                         .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                     Button("下載還原") { cloudAction {
                         CloudSync.shared.beginRestoreGuard287(provider)
@@ -343,6 +359,7 @@ struct SettingsView: View {
                         }
                         let raw = try await CloudSync.shared.downloadBackup(from: provider)
                         let ok287 = store.importData(raw)
+                        if ok287 { store.markCloudFirstCheckDone295(provider) }
                         let still287 = CloudSync.shared.endRestoreGuard287(provider)
                         if ok287 {
                             return still287
@@ -359,7 +376,22 @@ struct SettingsView: View {
                       .buttonStyle(.borderless)
                       .foregroundColor(.red)
                 } else {
-                    Button("連接") { cloudAction { try await CloudSync.shared.connect(provider); return "已連接 \(provider.displayName)" } }
+                    Button("連接") { cloudAction {
+                        try await CloudSync.shared.connect(provider)
+                        // v295 首次連接檢查：雲端有備份而本機係空，
+                        // 絕不自動上傳覆蓋，要用戶自己揀下載還原
+                        if !store.cloudFirstCheckDone295(provider) {
+                            if store.isLocalEmpty295 {
+                                if (try? await CloudSync.shared.downloadBackup(from: provider)) != nil {
+                                    return "已連接 \(provider.displayName)。雲端有備份、本機係空，自動上傳暫停，請撳「下載還原」拎返資料"
+                                }
+                                store.markCloudFirstCheckDone295(provider)
+                            } else {
+                                store.markCloudFirstCheckDone295(provider)
+                            }
+                        }
+                        return "已連接 \(provider.displayName)"
+                    } }
                         .buttonStyle(.borderless).foregroundColor(Color(hex: "#38BDF8")).font(.body.weight(.semibold))
                 }
             }.disabled(cloudBusy)
@@ -405,7 +437,7 @@ struct SettingsView: View {
             HStack {
                 Text("🧰 工具箱").font(.headline)
                 Spacer()
-                Text("DaYDaY v1.293").font(.caption).foregroundColor(.secondary)
+                Text("DaYDaY v1.295").font(.caption).foregroundColor(.secondary)
             }
             .contentShape(Rectangle())
             .onTapGesture {
@@ -1549,7 +1581,7 @@ struct BackgroundHubView: View {
                                 .foregroundColor(Color(hex: "#1F2937"))
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 18).padding(.vertical, 16)
-                                .background(Color.white.opacity(0.92))
+                                .background(Color(.systemBackground).opacity(0.92))
                                 .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
@@ -1564,7 +1596,7 @@ struct BackgroundHubView: View {
                     }
                 }
                 .padding(18)
-                .background(Color.white.opacity(0.92))
+                .background(Color(.systemBackground).opacity(0.92))
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .padding(12)
             }
@@ -1670,7 +1702,7 @@ struct PageBackgroundSettingsView: View {
                     }
                 }
                 .padding(18)
-                .background(Color.white.opacity(0.92))
+                .background(Color(.systemBackground).opacity(0.92))
                 .clipShape(RoundedRectangle(cornerRadius: 24))
                 .padding(12)
             }
@@ -1737,7 +1769,7 @@ struct PageBackgroundSettingsView: View {
                 if selected { Text("（使用中）").foregroundColor(.secondary) }
             }
             .padding(.horizontal, 18).padding(.vertical, 14)
-            .background(Color.white.opacity(0.95))
+            .background(Color(.systemBackground).opacity(0.95))
             .overlay(Capsule().stroke(Color.gray.opacity(0.3)))
             .clipShape(Capsule())
         }
@@ -1765,7 +1797,7 @@ struct PageBackgroundSettingsView: View {
                 .fixedSize()
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(Color.white.opacity(0.95))
+        .background(Color(.systemBackground).opacity(0.95))
         .overlay(RoundedRectangle(cornerRadius: 18)
             .stroke(customSel ? Color.blue : Color.gray.opacity(0.3),
                     lineWidth: customSel ? 2 : 1))

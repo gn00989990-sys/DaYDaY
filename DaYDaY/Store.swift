@@ -25,6 +25,7 @@ final class Store: ObservableObject {
     @Published var shiftAlarmStatus294: String = "未查"
     @Published var shiftAlarmDenied294: Bool = false
     private var loading = true
+    private var autoUploadTask295: Task<Void, Never>? = nil
 
     init() {
         if let loaded = Self.loadFromDisk() {
@@ -56,6 +57,57 @@ final class Store: ObservableObject {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let raw = try? enc.encode(data) {
             try? raw.write(to: Self.fileURL, options: .atomic)
+        }
+        scheduleAutoUpload295()
+    }
+    // v295 雲端自動上傳：開關開+已連接+首次檢查過+本機唔係空，
+    // 改完等 8 秒冇再改先上傳，唔會每打一隻字上傳一次。
+    // 首次連接未檢查（雲端可能有舊備份、本機可能係空）絕不自動
+    // 上傳覆蓋；要用戶手動上載/下載還原一次先解鎖自動。
+    var isLocalEmpty295: Bool {
+        data.events.isEmpty && data.diary.isEmpty && data.expenses.isEmpty
+            && data.anniversaries.isEmpty && data.settings.sequence.isEmpty
+    }
+    func cloudFirstCheckDone295(_ p: CloudProvider) -> Bool {
+        UserDefaults.standard.bool(forKey: "dayday.cloud.firstCheck295.\(p.rawValue)")
+    }
+    func markCloudFirstCheckDone295(_ p: CloudProvider) {
+        UserDefaults.standard.set(true, forKey: "dayday.cloud.firstCheck295.\(p.rawValue)")
+    }
+    func cloudAutoUploadOn295(_ p: CloudProvider) -> Bool {
+        p == .googleDrive ? data.settings.cloudAutoUploadGoogle295
+                          : data.settings.cloudAutoUploadDropbox295
+    }
+    private func scheduleAutoUpload295() {
+        guard !loading else { return }
+        let targets = CloudProvider.allCases.filter {
+            cloudAutoUploadOn295($0) && CloudSync.shared.isConnected($0)
+                && cloudFirstCheckDone295($0)
+        }
+        guard !targets.isEmpty, !isLocalEmpty295 else { return }
+        autoUploadTask295?.cancel()
+        autoUploadTask295 = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard let self, !Task.isCancelled, !self.isLocalEmpty295,
+                  let payload = self.exportData() else { return }
+            for p in targets where self.cloudAutoUploadOn295(p)
+                && CloudSync.shared.isConnected(p)
+                && self.cloudFirstCheckDone295(p) {
+                // 失敗唔彈窗嘈用戶，狀態行有最近錯誤可查
+                try? await CloudSync.shared.uploadBackup(payload, to: p)
+            }
+        }
+    }
+    /// v295 逐頁字色：跟該頁實際背景（純色/預設/跟系統/上載相洗淡）
+    /// 白底黑字、深底白字；自動反色閂咗就跟系統字色。
+    func pageInk295(for page: BgPage) -> Color {
+        guard data.settings.autoTextColor else { return .primary }
+        let cfg = backgroundConfig(for: page)
+        switch cfg.mode {
+        case 2: return Color(hex: cfg.colorHex).readableTextColor
+        case 1: return .black   // 上載相上面有白色洗淡層
+        case 3: return .primary // 跟系統配色，系統字色本身啱
+        default: return Color(hex: data.settings.backgroundHex).readableTextColor
         }
     }
     func exportData() -> Data? {
@@ -680,7 +732,7 @@ final class Store: ObservableObject {
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             let content = UNMutableNotificationContent()
-            content.title = a.icon + a.name
+            content.title = a.iconDisplay295 + a.name
             content.body = "DaYDaY 紀念日提醒"
             content.sound = .default
             let comps = Calendar.hk.dateComponents([.year, .month, .day, .hour, .minute], from: fire)

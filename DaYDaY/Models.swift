@@ -89,6 +89,7 @@ struct CalEvent: Identifiable, Codable, Equatable {
     var location: String = ""
     var details: String = ""
     var icon: String = ""
+    var imageData: Data? = nil   // v295 事件上傳圖片，跟事件入備份/雲端
     var repeatRule: RepeatRule = .none
     var repeatEnd: Date? = nil
     var reminderMinutes: Int? = nil   // v1-126 sync: minutes before start, 1...10080
@@ -356,7 +357,9 @@ struct AppSettings: Codable, Equatable {
     var referralLastReport: String = ""             // yyyy-MM-dd
     var referralMyDays: [String] = []               // 已上報日子
     var deviceFallbackId: String = ""               // identifierForVendor 攞唔到先用
-    var pinchSensitivity291: Double = 1             // v1-291 放大縮細靈敏度 0.5...2.0,1=舊觸感
+    var pinchSensitivity291: Double = 1
+    var cloudAutoUploadGoogle295: Bool = false   // v295 自動上傳開關（預設關，唔偷偷上傳）
+    var cloudAutoUploadDropbox295: Bool = false             // v1-291 放大縮細靈敏度 0.5...2.0,1=舊觸感
 }
 
 // Backward-compatible decoding: old saved data (pre v1-46) lacks new keys.
@@ -374,7 +377,7 @@ extension AppSettings {
              backgroundImageAlpha, shiftAlarms, pageBackgrounds, bgShareAll,
              bgRandomTheme, referralEnteredCode, referralCodeRegistered,
              referralCodeRecovered, referralLastReport, referralMyDays,
-             deviceFallbackId, pinchSensitivity291
+             deviceFallbackId, pinchSensitivity291, cloudAutoUploadGoogle295, cloudAutoUploadDropbox295
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -424,6 +427,8 @@ extension AppSettings {
         referralMyDays = try c.decodeIfPresent([String].self, forKey: .referralMyDays) ?? d.referralMyDays
         deviceFallbackId = try c.decodeIfPresent(String.self, forKey: .deviceFallbackId) ?? d.deviceFallbackId
         pinchSensitivity291 = try c.decodeIfPresent(Double.self, forKey: .pinchSensitivity291) ?? d.pinchSensitivity291
+        cloudAutoUploadGoogle295 = try c.decodeIfPresent(Bool.self, forKey: .cloudAutoUploadGoogle295) ?? d.cloudAutoUploadGoogle295
+        cloudAutoUploadDropbox295 = try c.decodeIfPresent(Bool.self, forKey: .cloudAutoUploadDropbox295) ?? d.cloudAutoUploadDropbox295
         // v1-289 舊背景遷移：舊備份得 backgroundImageName/backgroundHex，
         // 主頁背景照用返，舊上載相入池做第一張，唔會唔見。
         if pageBackgrounds["home"] == nil {
@@ -491,7 +496,7 @@ let hkDistricts: [(String, Double, Double)] = [
 
 let expenseCategories = ["🍜飲食", "🚗交通", "🛍️購物", "🎮娛樂", "🏥醫療", "🏠住宿", "💼工作", "📚學習", "📌其他"]
 let incomeCategories = ["💰收入", "💼工作", "📌其他"]
-let eventIcons = ["", "💼", "🤝", "🎂", "💕", "✈️", "🏃", "🏥", "🛍️", "🍜", "😴", "⭐", "👨‍👩‍👧", "📚", "💰", "📌"]
+let eventIcons = ["", "work", "meeting", "birthday", "date", "travel", "sport", "medical", "shopping", "food", "rest", "important", "family", "study", "money", "other"]
 
 // Backward-compatible: pre v1-49 saves have no customCategories
 extension AppData {
@@ -525,10 +530,38 @@ func firstEmoji(_ text: String) -> String {
     }
     return ""
 }
+// v295 Android 圖示存英文代號（money/sport…），iOS 以前原字顯示
+// 先會出 m…/sport。照 Android PRESETS 表轉返圖案，未知英文代號
+// 一律出📌，永遠唔出英文縮寫。
+let presetIconEmoji295: [String: String] = [
+    "work": "💼", "meeting": "🤝", "birthday": "🎂", "date": "💕",
+    "travel": "✈️", "sport": "🏃", "medical": "🏥", "shopping": "🛍️",
+    "food": "🍜", "rest": "😴", "important": "⭐", "family": "👨‍👩‍👧",
+    "study": "📚", "money": "💰", "other": "📌",
+]
+let presetIconLabel295: [String: String] = [
+    "": "無圖示", "work": "工作", "meeting": "會議", "birthday": "生日",
+    "date": "約會", "travel": "旅行", "sport": "運動", "medical": "醫療",
+    "shopping": "購物", "food": "食飯", "rest": "休息", "important": "重要",
+    "family": "家人", "study": "學習", "money": "財務", "other": "其他",
+]
+func iconDisplay295(_ raw: String) -> String {
+    if raw.hasPrefix("emoji:") { return String(raw.dropFirst(6)) }
+    if let e = presetIconEmoji295[raw] { return e }
+    if raw.isEmpty { return "" }
+    // 純英文/數字代號唔係圖案，唔好原字出街
+    if raw.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-") }) {
+        return "📌"
+    }
+    return raw
+}
 extension CalEvent {
-    /// icon stored as preset emoji, or "emoji:🐶" for custom (v1-49, same as Android)
-    var iconDisplay: String {
-        icon.hasPrefix("emoji:") ? String(icon.dropFirst(6)) : icon
+    var iconDisplay: String { iconDisplay295(icon) }
+}
+extension Anniversary {
+    var iconDisplay295: String {
+        let d = iconDisplay295(icon)
+        return d.isEmpty ? "🎂" : d
     }
 }
 
@@ -727,10 +760,36 @@ struct PageBackgroundView: View {
 struct HomeBackground288: View {
     var body: some View { PageBackgroundView(page: .home) }
 }
+// v295 橫額廣告預留位：正式上架先連真廣告，而家只係標明「廣告」
+// 嘅預留框，唔連 AdMob、唔扮有廣告。免廣告用戶唔顯示。
+struct BannerAdPlaceholder295: View {
+    @EnvironmentObject var store: Store
+    var body: some View {
+        if !store.adsRemovedEffective {
+            HStack {
+                Text("廣告").font(.caption2.bold())
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Color.yellow.opacity(0.85))
+                    .foregroundColor(.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                Spacer()
+                Text("橫額廣告預留位").font(.caption).foregroundColor(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 50)
+            .background(Color(.secondarySystemBackground).opacity(0.92))
+            .overlay(RoundedRectangle(cornerRadius: 8)
+                .stroke(Color.secondary.opacity(0.35)))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .accessibilityLabel("廣告預留位")
+        }
+    }
+}
 extension View {
     /// v1-288 List底透明露出主頁背景,行卡半透明。
     func homeList288() -> some View {
         self.scrollContentBackground(.hidden)
-            .listRowBackground(Color.white.opacity(0.78))
+            .listRowBackground(Color(.systemBackground).opacity(0.88))
     }
 }

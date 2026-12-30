@@ -1,6 +1,8 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import Vision
+import CoreImage
 
 enum HomeMode: String, CaseIterable {
     case today, week, month, year
@@ -200,9 +202,7 @@ struct CalendarView: View {
     @State private var isekaiURL289: URL? = nil // v1-289 入城鎮穿越片(播緊先有值)
 
     private var settings: AppSettings { store.data.settings }
-    private var ink: Color {
-        settings.autoTextColor ? Color(hex: settings.backgroundHex).readableTextColor : .primary
-    }
+    private var ink: Color { store.pageInk295(for: .home) }
     private func fs(_ n: CGFloat) -> CGFloat {
         n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
     }
@@ -823,7 +823,7 @@ struct CalendarView: View {
             if !countdowns.isEmpty {
                 HStack(spacing: 6) {
                     ForEach(Array(countdowns)) { a in
-                        Text("\(a.icon)\(a.name) \(a.countdownText)")
+                        Text("\(a.iconDisplay295)\(a.name) \(a.countdownText)")
                             .font(.caption.bold())
                             .padding(.horizontal, 8).padding(.vertical, 4)
                             .background(Color(hex: settings.softHex))
@@ -866,6 +866,7 @@ struct CalendarView: View {
         let affairs = store.monthAffairs(month)
         let evs293 = affairs.events.filter { !($0.kind == .todo && $0.done) }
         return VStack(alignment: .leading, spacing: 6) {
+            BannerAdPlaceholder295()   // v295 本月事務上面橫額廣告預留位
             HStack(spacing: 8) {
                 Text("📋 \(store.t("monthAffairs"))")
                     .font(.system(size: fs(17), weight: .bold)).foregroundColor(ink)
@@ -898,7 +899,7 @@ struct CalendarView: View {
                         let next = a.nextDate(from: Calendar.hk.date(
                             from: Calendar.hk.dateComponents([.year, .month], from: month)) ?? month)
                         HStack(spacing: 10) {
-                            Text(a.icon).font(.system(size: fs(26)))
+                            Text(a.iconDisplay295).font(.system(size: fs(26)))
                                 .frame(width: 44, height: 44)
                                 .background(Color.white.opacity(0.75))
                                 .clipShape(RoundedRectangle(cornerRadius: 10))
@@ -947,11 +948,17 @@ struct CalendarView: View {
         let cardColor: Color = e.kind == .todo ? Color(hex: "#2F9E44")
             : (e.kind == .important ? Color(hex: "#D64545") : Color(hex: settings.themeHex))
         return HStack(spacing: 10) {
-            Text(e.iconDisplay.isEmpty ? (e.kind == .todo ? "✅" : "📌") : e.iconDisplay)
-                .font(.system(size: fs(26)))
-                .frame(width: 44, height: 44)
-                .background(Color.white.opacity(0.75))
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+            Group {
+                if let d = e.imageData, let ui = UIImage(data: d) {
+                    Image(uiImage: ui).resizable().scaledToFill()
+                } else {
+                    Text(e.iconDisplay.isEmpty ? (e.kind == .todo ? "✅" : "📌") : e.iconDisplay)
+                        .font(.system(size: fs(26)))
+                }
+            }
+            .frame(width: 44, height: 44)
+            .background(Color.white.opacity(0.75))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
             VStack(alignment: .leading, spacing: 2) {
                 Text(dateLine)
                     .font(.system(size: fs(13))).foregroundColor(.white.opacity(0.92))
@@ -1018,7 +1025,7 @@ struct DayCell: View {
         if (mode == 2 || mode == 3 || mode == 4) && !shift.isEmpty && alpha > 0.4 {
             return store.textColor(on: shiftColor)
         }
-        return settings.autoTextColor ? Color(hex: settings.backgroundHex).readableTextColor : .primary
+        return store.pageInk295(for: .home)
     }
     private func fs(_ n: CGFloat) -> CGFloat {
         n * CGFloat(min(max(settings.uiScale, 0.8), 2.0))
@@ -1188,7 +1195,7 @@ struct DayCell: View {
                 holidayName289(h.0)
             }
             ForEach(Array(annivs.prefix(1))) { a in
-                Text(a.icon + a.name)
+                Text(a.iconDisplay295 + a.name)
                     .font(.system(size: fs(8))).foregroundColor(ink).lineLimit(1)
             }
             ForEach(Array(evs.prefix(shownEvs))) { e in
@@ -1218,7 +1225,7 @@ struct DayCell: View {
                     .lineLimit(1).minimumScaleFactor(0.45).layoutPriority(2)
                     .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
                 Spacer(minLength: 0)
-                if !annivs.isEmpty { Text(annivs[0].icon).font(.system(size: fs(9))) }
+                if !annivs.isEmpty { Text(annivs[0].iconDisplay295).font(.system(size: fs(9))) }
                 // v1-289 純班次模式一樣右上角勞字
                 if holiday?.1 == true {
                     labourBadge289
@@ -1408,7 +1415,7 @@ struct DayView: View {
                     ForEach(Array(store.upcomingAnniversaries.filter { $0.showCountdown }.prefix(3))) { a in
                         if !a.occurs(on: date) {
                             HStack {
-                                Text("\(a.icon)\(a.name)").foregroundColor(.secondary)
+                                Text("\(a.iconDisplay295)\(a.name)").foregroundColor(.secondary)
                                 Spacer()
                                 Text(a.countdownText).font(.caption).foregroundColor(.secondary)
                             }
@@ -1433,7 +1440,7 @@ struct DayView: View {
     }
     private func anniversaryRow(_ a: Anniversary) -> some View {
         HStack {
-            Text("\(a.icon)\(a.name)")
+            Text("\(a.iconDisplay295)\(a.name)")
             Spacer()
             if a.showCountdown {
                 Text(a.countdownText).font(.caption.bold()).foregroundColor(.red)
@@ -1455,6 +1462,7 @@ struct EventEditView: View {
     let isNew: Bool
     @State private var confirmDelete = false
     @State private var customEmoji = ""
+    @State private var eventPhotoItem295: PhotosPickerItem? = nil
 
     var body: some View {
         NavigationStack {
@@ -1464,8 +1472,14 @@ struct EventEditView: View {
                     ForEach(EventKind.allCases, id: \.self) { Text($0.label).tag($0) }
                 }
                 Picker("圖示", selection: $event.icon) {
-                    ForEach(eventIcons, id: \.self) { Text($0.isEmpty ? "無" : $0).tag($0) }
+                    ForEach(eventIcons, id: \.self) { id in
+                        Text(id.isEmpty ? "∅ 無圖示"
+                             : "\(presetIconEmoji295[id] ?? "📌") \(presetIconLabel295[id] ?? "")")
+                            .tag(id)
+                    }
                     if event.icon.hasPrefix("emoji:") {
+                        Text(event.iconDisplay).tag(event.icon)
+                    } else if !event.icon.isEmpty && !eventIcons.contains(event.icon) {
                         Text(event.iconDisplay).tag(event.icon)
                     }
                 }
@@ -1535,6 +1549,18 @@ struct EventEditView: View {
                     Text("iOS 只可以彈通知加聲，唔可以好似 Android 咁全屏鬧鐘響鈴；靜音模式／專注模式可能會靜咗佢。")
                         .font(.caption).foregroundColor(.secondary)
                 }
+                // v295 事件上傳圖片：跟事件儲存，入備份/雲端
+                Section("事件圖片") {
+                    if let d = event.imageData, let ui = UIImage(data: d) {
+                        Image(uiImage: ui).resizable().scaledToFit()
+                            .frame(maxHeight: 180)
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                        Button("刪除圖片", role: .destructive) { event.imageData = nil }
+                    }
+                    PhotosPicker(selection: $eventPhotoItem295, matching: .images) {
+                        Text(event.imageData == nil ? "📷 上傳圖片" : "📷 更換圖片")
+                    }
+                }
                 TextField("地點", text: $event.location)
                 TextField("詳細內容", text: $event.details, axis: .vertical).lineLimit(3...6)
                 if !isNew {
@@ -1552,6 +1578,15 @@ struct EventEditView: View {
                         }
                         store.upsertEvent(event); dismiss()
                     }.disabled(event.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .onChange(of: eventPhotoItem295) { item in
+                guard let item else { return }
+                Task { @MainActor in
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        event.imageData = downscaledJPEG(data)
+                    }
+                    eventPhotoItem295 = nil
                 }
             }
             .confirmationDialog("確定刪除？", isPresented: $confirmDelete) {
@@ -1577,7 +1612,7 @@ struct AnniversaryListView: View {
         List {
             ForEach(store.upcomingAnniversaries) { a in
                 HStack {
-                    Text("\(a.icon)\(a.name)")
+                    Text("\(a.iconDisplay295)\(a.name)")
                     VStack(alignment: .leading) {
                         Text(a.nextDate().key).font(.caption).foregroundColor(.secondary)
                         Text(a.repeatMonthly ? "每月重覆" : "每年重覆")
@@ -1702,10 +1737,17 @@ struct DiaryView: View {
     @State private var shareItem: ShareItem? = nil
     @State private var confirmDelete = false
     @State private var loaded = false
+    @State private var editNotice295: String? = nil
+    @State private var originals295: [UUID: Data] = [:]
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 8) {
+            BannerAdPlaceholder295().padding(.horizontal)  // v295 日記頂部廣告
+            Text("📓 \(date.key)").font(.headline)
+                .foregroundColor(store.pageInk295(for: .diary))
+            ScrollView {
             VStack(spacing: 10) {
+                GeometryReader { geo295 in
                 ZStack {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color(hex: store.data.settings.softHex))
@@ -1714,14 +1756,16 @@ struct DiaryView: View {
                             .font(.caption).foregroundColor(.secondary)
                     }
                     ForEach(photos) { photo in
-                        DiaryPhotoItemView(photo: photo,
+                        DiaryPhotoItemView(photo: photo, canvasWidth295: geo295.size.width,
                                            selected: photo.id == selectedID,
                                            onSelect: { selectedID = photo.id },
                                            onCommit: { updated in commit(updated) })
                     }
                 }
-                .frame(height: 320)
+                .frame(width: geo295.size.width, height: 320)
                 .clipped()
+                }
+                .frame(height: 320)
                 HStack {
                     PhotosPicker(selection: $pickerItem, matching: .images) {
                         Text("＋加相").font(.subheadline.bold())
@@ -1743,31 +1787,55 @@ struct DiaryView: View {
                                in: 0.05...1)
                         Text("\(Int(photos[i].opacity * 100))%").font(.caption)
                     }
-                    Text("拖拉移位 · 雙指縮放（0.35–3×）· 雙指旋轉")
+                    Text("拖拉移位 · 雙指縮放 · 雙指旋轉（唔會出框）")
                         .font(.caption2).foregroundColor(.secondary)
+                    // v295 去背/裁剪/放大縮細（跟 Android 日記編輯）
+                    HStack(spacing: 14) {
+                        Button("✂️ 去背") { removeBackground295(i) }
+                        Menu("裁剪") {
+                            Button("1:1") { crop295(i, ratio: 1) }
+                            Button("4:3") { crop295(i, ratio: 4.0/3.0) }
+                            Button("16:9") { crop295(i, ratio: 16.0/9.0) }
+                        }
+                        Button("放大") { photos[i].scale = min(photos[i].scale * 1.2, 3) }
+                        Button("縮細") { photos[i].scale = max(photos[i].scale / 1.2, 0.35) }
+                        if originals295[photos[i].id] != nil {
+                            Button("還原原圖") {
+                                if let d = originals295[photos[i].id] { photos[i].imageData = d }
+                            }
+                        }
+                    }
+                    .font(.subheadline.bold())
+                    if let editNotice295 {
+                        Text(editNotice295).font(.caption).foregroundColor(.secondary)
+                    }
                 }
                 TextEditor(text: $text)
                     .frame(minHeight: 140)
                     .padding(8)
                     .overlay(RoundedRectangle(cornerRadius: 10)
                         .stroke(Color.secondary.opacity(0.3)))
-                HStack {
-                    Button("刪除日記", role: .destructive) { confirmDelete = true }
-                    Spacer()
-                    Button("📤 分享日記圖") {
-                        let card = DiaryShareCard(date: date, text: text, photos: photos)
-                            .environmentObject(store)
-                        if let img = renderShareImage(card) {
-                            shareItem = ShareItem(image: img)
-                        }
-                    }
-                    Button("儲存") { save() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.red)
-                }
             }
             .padding()
+            }
+            // v295 儲存/分享固定喺底，圖片放大都遮唔到
+            HStack {
+                Button("刪除日記", role: .destructive) { confirmDelete = true }
+                Spacer()
+                Button("📤 分享日記圖") {
+                    let card = DiaryShareCard(date: date, text: text, photos: photos)
+                        .environmentObject(store)
+                    if let img = renderShareImage(card) {
+                        shareItem = ShareItem(image: img)
+                    }
+                }
+                Button("儲存") { save() }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+            }
+            .padding(.horizontal).padding(.bottom, 8)
         }
+        .background { PageBackgroundView(page: .diary) }
         .navigationTitle("📓 \(date.key)")
         .onAppear {
             if !loaded {
@@ -1798,6 +1866,69 @@ struct DiaryView: View {
             Button("取消", role: .cancel) {}
         }
     }
+    private func keepOriginal295(_ i: Int) {
+        if originals295[photos[i].id] == nil {
+            originals295[photos[i].id] = photos[i].imageData
+        }
+    }
+    private func crop295(_ i: Int, ratio: CGFloat) {
+        keepOriginal295(i)
+        guard let img = UIImage(data: photos[i].imageData),
+              let cg = img.cgImage else { return }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        var cw = w, ch = w / ratio
+        if ch > h { ch = h; cw = h * ratio }
+        let rect = CGRect(x: (w - cw) / 2, y: (h - ch) / 2, width: cw, height: ch)
+        guard let cropped = cg.cropping(to: rect) else { return }
+        let out = UIImage(cgImage: cropped, scale: img.scale,
+                          orientation: img.imageOrientation)
+        if let d = out.pngData() {
+            photos[i].imageData = d
+            editNotice295 = "已裁剪，撳儲存先入日記"
+        }
+    }
+    private func removeBackground295(_ i: Int) {
+        keepOriginal295(i)
+        guard let img = UIImage(data: photos[i].imageData),
+              let cg = img.cgImage else { return }
+        if #available(iOS 17.0, *) {
+            editNotice295 = "去背中…"
+            Task.detached(priority: .userInitiated) {
+                let out = Self.liftSubject295(cg)
+                await MainActor.run {
+                    if let out, let d = out.pngData() {
+                        if i < photos.count { photos[i].imageData = d }
+                        editNotice295 = "已去背，撳儲存先入日記"
+                    } else {
+                        editNotice295 = "去背唔成功：相入面搵唔到清楚主體，原圖冇郁"
+                    }
+                }
+            }
+        } else {
+            editNotice295 = "呢部機 iOS 版本唔支援去背（要 iOS 17 或以上），原圖冇郁"
+        }
+    }
+    @available(iOS 17.0, *)
+    nonisolated private static func liftSubject295(_ cg: CGImage) -> UIImage? {
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+        guard (try? handler.perform([request])) != nil,
+              let result = request.results?.first,
+              !result.allInstances.isEmpty,
+              let mask = try? result.generateScaledMaskForImage(
+                forInstances: result.allInstances, from: handler)
+        else { return nil }
+        let input = CIImage(cgImage: cg)
+        let maskImg = CIImage(cvPixelBuffer: mask)
+        guard let filter = CIFilter(name: "CIBlendWithMask") else { return nil }
+        filter.setValue(input, forKey: kCIInputImageKey)
+        filter.setValue(CIImage.empty(), forKey: kCIInputBackgroundImageKey)
+        filter.setValue(maskImg, forKey: kCIInputMaskImageKey)
+        guard let output = filter.outputImage,
+              let outCG = CIContext().createCGImage(output, from: input.extent)
+        else { return nil }
+        return UIImage(cgImage: outCG)
+    }
     private var selectedIndex: Int? {
         guard let id = selectedID else { return nil }
         return photos.firstIndex { $0.id == id }
@@ -1819,6 +1950,7 @@ struct DiaryView: View {
 
 struct DiaryPhotoItemView: View {
     let photo: DiaryPhoto
+    var canvasWidth295: CGFloat = 350
     let selected: Bool
     let onSelect: () -> Void
     let onCommit: (DiaryPhoto) -> Void
@@ -1836,7 +1968,8 @@ struct DiaryPhotoItemView: View {
                 Text("🖼️").font(.largeTitle)
             }
         }
-        .frame(width: 160 * CGFloat(photo.scale) * pinch)
+        .frame(width: min(160 * CGFloat(photo.scale) * pinch,
+                          max(canvasWidth295 - 16, 60)))
         .opacity(photo.opacity)
         .rotationEffect(.degrees(photo.rotation) + spin)
         .offset(x: CGFloat(photo.offsetX) + drag.width,
@@ -1853,8 +1986,9 @@ struct DiaryPhotoItemView: View {
                 .onChanged { v in onSelect(); drag = v.translation }
                 .onEnded { v in
                     var p = photo
-                    p.offsetX += Double(v.translation.width)
-                    p.offsetY += Double(v.translation.height)
+                    let maxX = max(Double(canvasWidth295) / 2 - 40, 0)
+                    p.offsetX = min(max(p.offsetX + Double(v.translation.width), -maxX), maxX)
+                    p.offsetY = min(max(p.offsetY + Double(v.translation.height), -120), 120)
                     drag = .zero
                     onCommit(p)
                 }
@@ -1862,7 +1996,8 @@ struct DiaryPhotoItemView: View {
                     .onChanged { v in pinch = v }
                     .onEnded { v in
                         var p = photo
-                        p.scale = min(max(photo.scale * Double(v), 0.35), 3)
+                        let cap295 = min(3.0, max(0.35, Double(canvasWidth295 - 16) / 160))
+                        p.scale = min(max(photo.scale * Double(v), 0.35), cap295)
                         pinch = 1
                         onCommit(p)
                     })
@@ -1974,7 +2109,7 @@ struct SearchView: View {
                     Section("🎂 \(store.t("anniversary"))") {
                         ForEach(r.anniversaries) { a in
                             HStack {
-                                Text("\(a.icon)\(a.name)")
+                                Text("\(a.iconDisplay295)\(a.name)")
                                 Spacer()
                                 Text(a.countdownText).font(.caption).foregroundColor(.secondary)
                             }
@@ -2164,7 +2299,7 @@ struct MemoView: View {
                     } else if filter == "🎂紀念日" {
                         ForEach(store.upcomingAnniversaries) { a in
                             HStack {
-                                Text("\(a.icon)\(a.name)")
+                                Text("\(a.iconDisplay295)\(a.name)")
                                 Spacer()
                                 if a.showCountdown {
                                     Text(a.countdownText).font(.caption.bold()).foregroundColor(.red)
