@@ -494,15 +494,15 @@ struct WeatherFxOverlay314: View {
     }
     private func drawCloudy315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
         // 兩團雲霧每7秒橫越,第二團遲1.2秒(Android)
-        forcloudIdx in 0..<2 {
+        for cloudIdx in 0..<2 {
             let cycle = (t - Double(cloudIdx) * 1.2).truncatingRemainder(dividingBy: 7)
             guard cycle >= 0, cycle < 5 else { continue }
             let prog = cycle / 5
-            let dir: Double =cloudIdx == 0 ? 1 : -1
+            let dir: Double = cloudIdx == 0 ? 1 : -1
             let cx = dir > 0 ? -120 + prog * (size.width + 240)
                              : size.width + 120 - prog * (size.width + 240)
             let cy = size.height * (cloudIdx == 0 ? 0.32 : 0.55)
-            let scale =cloudIdx == 0 ? 1.0 : 0.8
+            let scale = cloudIdx == 0 ? 1.0 : 0.8
             for j in 0..<5 {
                 let ox = Double(j - 2) * 52 * scale
                 let oy = sin(Double(j) * 1.9) * 14
