@@ -12,6 +12,7 @@
 		3218FC57D1A5E584CB263C70 /* MoneyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94BEDA0ED4D08FA147F09B1F /* MoneyView.swift */; };
 		269659CDD6E2A61A880DD054 /* WeatherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF30824156ABF84DD637EB2A /* WeatherView.swift */; };
 		02280F2AE248526A2A428A75 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5444F3566E12A3458262568 /* SettingsView.swift */; };
+		A31500012C00000000000001 /* GoogleMobileAds in Frameworks */ = {isa = PBXBuildFile; productRef = A31500022C00000000000002 /* GoogleMobileAds */; };
 		68505890FAF7525B1BAF1FB7 /* AdsManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 740D173B85A40081C4B512D1 /* AdsManager.swift */; };
 		7EDA1854D99D63217DAED44B /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5EB61C4463AD74A9AEE7BCD /* CloudSync.swift */; };
 		A14600012C00000000000001 /* WorldHolidays.swift in Sources */ = {isa = PBXBuildFile; fileRef = A14600022C00000000000002 /* WorldHolidays.swift */; };
@@ -97,6 +98,9 @@
 			dependencies = (
 			);
 			name = DaYDaY;
+			packageProductDependencies = (
+				A31500022C00000000000002 /* GoogleMobileAds */,
+			);
 			productName = DaYDaY;
 			productReference = F5BF48AA40CAD7891EB709FC /* DaYDaY.app */;
 			productType = "com.apple.product-type.application";
@@ -117,6 +121,9 @@
 			hasScannedForEncodings = 0;
 			knownRegions = ( en, Base, );
 			mainGroup = 2B731CEFC6751AAE0EC69B98;
+			packageReferences = (
+				A31500032C00000000000003 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */,
+			);
 			productRefGroup = 2B731CEFC6751AAE0EC69B98;
 			projectDirPath = "";
 			projectRoot = "";
@@ -150,6 +157,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A31500012C00000000000001 /* GoogleMobileAds in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -200,14 +208,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 158;
+				CURRENT_PROJECT_VERSION = 159;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.314;
+				MARKETING_VERSION = 1.315;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -223,14 +231,14 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 158;
+				CURRENT_PROJECT_VERSION = 159;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = DaYDaY/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.314;
+				MARKETING_VERSION = 1.315;
 				PRODUCT_BUNDLE_IDENTIFIER = com.dayday.sang;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -257,6 +265,19 @@
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
+		};
+		A31500032C00000000000003 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googleads/swift-package-manager-google-mobile-ads";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 11.0.0;
+			};
+		};
+		A31500022C00000000000002 /* GoogleMobileAds */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A31500032C00000000000003 /* XCRemoteSwiftPackageReference "swift-package-manager-google-mobile-ads" */;
+			productName = GoogleMobileAds;
 		};
 	};
 	rootObject = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
