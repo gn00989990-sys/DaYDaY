@@ -66,9 +66,10 @@ struct ContentView: View {
             }
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // v314 主頁天氣特效(雨/雪/晴),唔阻觸摸
+            // v314 主頁天氣特效;v319 結冰要摸中熔走,overlay 自己
+            // 控制邊啲位食觸摸(其他效果入面 allowsHitTesting(false))
             WeatherFxOverlay314(kind: weatherFxKind314, snow315: weatherSnow315)
-                .ignoresSafeArea().allowsHitTesting(false)
+                .ignoresSafeArea()
             if locked && store.data.settings.appLockEnabled {
                 lockScreen
             }
@@ -381,7 +382,14 @@ struct WeatherFxOverlay314: View {
     let kind: WeatherFxKind314
     var snow315: Bool = false // 落雨+≤8°C加雪(Android v1-146)
     var body: some View {
-        if kind != .none {
+        // v319 用戶新規則:禁止用 code 整效果。結冰/熱熔改播
+        // ComfyUI 生成嘅 18 幀 sprite sheet,code 只播放同擺位;
+        // 舊 drawFreeze315 圓圈十字、drawHeat315 直條橙線已刪。
+        if kind == .freeze {
+            FreezeFx319()
+        } else if kind == .heat {
+            HeatFx319()
+        } else if kind != .none {
             TimelineView(.animation) { timeline in
                 Canvas { ctx, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
@@ -395,13 +403,12 @@ struct WeatherFxOverlay314: View {
                     case .snow: drawSnow315(ctx, size, t, drops: 80)
                     case .sunny: drawSunny315(ctx, size, t)
                     case .cloudy: drawCloudy315(ctx, size, t)
-                    case .heat: drawHeat315(ctx, size, t)
-                    case .freeze: drawFreeze315(ctx, size, t)
-                    case .none: break
+                    case .heat, .freeze, .none: break // v319 上面播資產
                     }
                     if snow315 { drawSnow315(ctx, size, t, drops: 62) }
                 }
             }
+            .allowsHitTesting(false)
         }
     }
     private func drawRain315(_ ctx: GraphicsContext, _ size: CGSize,
@@ -513,47 +520,107 @@ struct WeatherFxOverlay314: View {
             }
         }
     }
-    private func drawHeat315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
-        // 熱光+上升熱浪紋;日期數字熱熔喺DayCell做
-        ctx.fill(Path(CGRect(origin: .zero, size: size)),
-                 with: .color(.orange.opacity(0.10 + 0.04 * sin(t * 1.3))))
-        for i in 0..<14 {
-            let seed = Double(i) * 43.1
-            let baseX = (seed.truncatingRemainder(dividingBy: 100) / 100) * size.width
-            var path = Path()
-            for seg in 0...10 {
-                let y = size.height - Double(seg) * size.height / 10
-                let x = baseX + sin(t * 2.2 + seed + Double(seg) * 0.8) * 7
-                if seg == 0 { path.move(to: CGPoint(x: x, y: y)) }
-                else { path.addLine(to: CGPoint(x: x, y: y)) }
+}
+
+// v319 ComfyUI 天氣資產播放器:sprite sheet 6欄x3行=18幀,
+// code 只切幀播放同擺位,唔畫任何效果形狀(用戶新規則)。
+private struct SpriteFrame319: View {
+    let image: String
+    let frame: Int
+    let w: CGFloat
+    let frameH: CGFloat
+    var body: some View {
+        Image(image).resizable()
+            .frame(width: w * 6, height: frameH * 3)
+            .offset(x: -CGFloat(frame % 6) * w,
+                    y: -CGFloat(frame / 6) * frameH)
+            .frame(width: w, height: frameH, alignment: .topLeading)
+            .clipped()
+    }
+    static func frameIndex319(_ t: Double, seed: Double = 0) -> Int {
+        Int((t + seed) / 0.11) % 18 // 跟預覽 GIF 110ms/幀
+    }
+}
+
+// v319 結冰:ComfyUI 霜層資產,alpha 62%(用戶批),3-5塊隨機位,
+// 約3個日期格大,每3-7秒結一塊,摸中即熔走,熔走後10分鐘先再結。
+private struct FreezeFx319: View {
+    private struct Patch319: Identifiable {
+        let id = UUID()
+        let x: Double; let y: Double; let scale: Double; let seed: Double
+    }
+    @State private var patches: [Patch319] = []
+    @State private var target = Int.random(in: 3...5)
+    @State private var meltCooldownUntil = Date.distantPast
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.clear.allowsHitTesting(false)
+                TimelineView(.animation) { tl in
+                    let t = tl.date.timeIntervalSinceReferenceDate
+                    ForEach(patches) { patch in
+                        let w = geo.size.width * 0.43 * patch.scale
+                        SpriteFrame319(
+                            image: "weather_ice319",
+                            frame: SpriteFrame319.frameIndex319(t, seed: patch.seed),
+                            w: w, frameH: w)
+                            .opacity(0.62)
+                            .position(x: geo.size.width * patch.x,
+                                      y: geo.size.height * patch.y)
+                            .onTapGesture { melt319(patch) }
+                    }
+                }
             }
-            ctx.stroke(path, with: .color(.orange.opacity(0.30)), lineWidth: 2)
+        }
+        .onAppear { spawn319() } // 第一塊即刻結,唔使等
+        .task {
+            while !Task.isCancelled {
+                let wait = Double.random(in: 3...7)
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                spawn319()
+            }
         }
     }
-    private func drawFreeze315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
-        // 冰塊4塊(Android目標3-5塊)+冰紋,慢慢結出嚟
-        let spots: [(Double, Double, Double)] = [
-            (0.24, 0.22, 1.0), (0.74, 0.38, 0.8), (0.36, 0.62, 1.15), (0.80, 0.78, 0.7)]
-        for (i, spot) in spots.enumerated() {
-            let grow = min(1, max(0, (t.truncatingRemainder(dividingBy: 24)
-                - Double(i) * 2) / 3))
-            guard grow > 0 else { continue }
-            let cx = size.width * spot.0, cy = size.height * spot.1
-            let rx = size.width * 0.19 * spot.2 * grow
-            let ry = 74 * spot.2 * grow
-            ctx.fill(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry,
-                                            width: rx * 2, height: ry * 2)),
-                     with: .color(.cyan.opacity(0.28)))
-            ctx.stroke(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry,
-                                              width: rx * 2, height: ry * 2)),
-                       with: .color(.white.opacity(0.65)), lineWidth: 1.6)
-            for j in 0..<4 {
-                let angle = Double(j) * 1.57 + Double(i)
-                var path = Path(); path.move(to: CGPoint(x: cx, y: cy))
-                path.addLine(to: CGPoint(x: cx + cos(angle) * rx * 0.85,
-                                         y: cy + sin(angle) * ry * 0.85))
-                ctx.stroke(path, with: .color(.white.opacity(0.55)), lineWidth: 1.2)
+    private func spawn319() {
+        guard patches.count < target, Date() >= meltCooldownUntil else { return }
+        for _ in 0..<8 { // 隨機位,盡量唔好同現有冰塊重疊
+            let x = Double.random(in: 0.20...0.80)
+            let y = Double.random(in: 0.16...0.84)
+            if patches.allSatisfy({ abs($0.x - x) > 0.28 || abs($0.y - y) > 0.22 }) {
+                patches.append(Patch319(x: x, y: y,
+                                        scale: Double.random(in: 0.8...1.15),
+                                        seed: Double.random(in: 0...2)))
+                return
             }
         }
+        patches.append(Patch319(x: Double.random(in: 0.2...0.8),
+                                y: Double.random(in: 0.16...0.84),
+                                scale: 1, seed: 0))
+    }
+    private func melt319(_ patch: Patch319) {
+        patches.removeAll { $0.id == patch.id }
+        meltCooldownUntil = Date().addingTimeInterval(600) // 10分鐘
+    }
+}
+
+// v319 熱熔:ComfyUI 熔蠟資產,alpha 50%(用戶批),全闊頂部 overlay,
+// 顯示高度壓到190pt唔遮第一行日期;日期數字熔字用戶批保留。
+private struct HeatFx319: View {
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation) { tl in
+                let t = tl.date.timeIntervalSinceReferenceDate
+                SpriteFrame319(
+                    image: "weather_heat319",
+                    frame: SpriteFrame319.frameIndex319(t),
+                    w: geo.size.width,
+                    frameH: geo.size.width * 272 / 256)
+                    .opacity(0.50)
+                    .frame(width: geo.size.width, height: 190, alignment: .top)
+                    .clipped()
+                    .position(x: geo.size.width / 2, y: 89)
+            }
+        }
+        .allowsHitTesting(false)
     }
 }

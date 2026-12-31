@@ -51,19 +51,38 @@ final class AdsManager {
     private var loading = false
     private var started = false
     private let adDelegate = AdsDelegate315()
+    // v319:橫額/全畫面等 SDK start completion 先 load,唔好第一幀搶跑
+    private(set) var sdkStarted319 = false
+    private var startWaiters319: [() -> Void] = []
     #endif
 
     func startIfConfigured() {
         #if canImport(GoogleMobileAds)
         guard AdsConfig.configured, !started else { return }
         started = true
-        MobileAds.shared.start(completionHandler: nil)
-        preload()
+        MobileAds.shared.start { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.sdkStarted319 = true
+                let waiters = self.startWaiters319
+                self.startWaiters319 = []
+                waiters.forEach { $0() }
+                self.preload()
+            }
+        }
+        #endif
+    }
+    /// v319:SDK 啟動完成先執行;未啟動就排隊並觸發啟動。
+    func whenStarted319(_ action: @escaping () -> Void) {
+        #if canImport(GoogleMobileAds)
+        if sdkStarted319 { action() }
+        else { startWaiters319.append(action); startIfConfigured() }
         #endif
     }
     private func preload() {
         #if canImport(GoogleMobileAds)
-        guard AdsConfig.configured, interstitial == nil, !loading else { return }
+        guard AdsConfig.configured, sdkStarted319,
+              interstitial == nil, !loading else { return }
         loading = true
         InterstitialAd.load(with: AdsConfig.iosInterstitialUnitID,
                             request: Request()) { [weak self] ad, _ in
@@ -156,16 +175,39 @@ private final class AdsDelegate315: NSObject, FullScreenContentDelegate {
             didFailToPresentFullScreenContentWithError error: Error) { onDismiss?() }
 }
 private struct BannerRepresentable315: UIViewRepresentable {
+    // v319:等 SDK start completion 先 load;rootViewController 喺
+    // make/update 兩度都補,第一幀未有 key window 都唔會永遠 nil。
+    final class Coordinator { var loaded319 = false }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    private static func rootVC319() -> UIViewController? {
+        UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+    }
     func makeUIView(context: Context) -> BannerView {
         let banner = BannerView(adSize: AdSizeBanner)
         banner.adUnitID = AdsConfig.iosBannerUnitID
-        banner.rootViewController = UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
-        banner.load(Request())
+        banner.rootViewController = Self.rootVC319()
+        let coordinator = context.coordinator
+        AdsManager.shared.whenStarted319 { [weak banner] in
+            guard let banner, !coordinator.loaded319 else { return }
+            coordinator.loaded319 = true
+            if banner.rootViewController == nil {
+                banner.rootViewController = Self.rootVC319()
+            }
+            banner.load(Request())
+        }
         return banner
     }
-    func updateUIView(_ uiView: BannerView, context: Context) {}
+    func updateUIView(_ uiView: BannerView, context: Context) {
+        if uiView.rootViewController == nil {
+            uiView.rootViewController = Self.rootVC319()
+        }
+        if AdsManager.shared.sdkStarted319, !context.coordinator.loaded319 {
+            context.coordinator.loaded319 = true
+            uiView.load(Request())
+        }
+    }
 }
 #endif
 
