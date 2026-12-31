@@ -374,6 +374,7 @@ struct ExpenseTab: View {
                                            isIncome: isIncome, category: category,
                                            catEmoji: firstEmoji(category), note: note))
         amountText = ""; note = ""; category = ""; saveError = ""
+        AdsManager.shared.recordCountingAction(source: .expense, adsRemoved: store.adsRemovedEffective) // v315
         return true
     }
 }
@@ -462,6 +463,7 @@ struct ExpenseEditView: View {
                         if let idx = store.data.expenses.firstIndex(where: { $0.id == expense.id }) {
                             store.data.expenses[idx] = expense
                         }
+                        AdsManager.shared.recordCountingAction(source: .expense, adsRemoved: store.adsRemovedEffective) // v315修改計
                         dismiss()
                     } label: { Text("儲存").bold().foregroundColor(.red) }
                 }

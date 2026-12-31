@@ -31,6 +31,7 @@ struct ContentView: View {
     // v314 天氣特效:預覽(開發者面板)優先,冇預覽跟真天氣碼
     @AppStorage("dayday.weatherFxPreview314") private var weatherFxPreview314 = ""
     @State private var weatherCode314: Int? = nil
+    @State private var weatherTemp315: Double? = nil // v315
     @State private var backgroundAt: Date? = nil
     @State private var authenticating = false
 
@@ -66,7 +67,7 @@ struct ContentView: View {
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             // v314 主頁天氣特效(雨/雪/晴),唔阻觸摸
-            WeatherFxOverlay314(kind: weatherFxKind314)
+            WeatherFxOverlay314(kind: weatherFxKind314, snow315: weatherSnow315)
                 .ignoresSafeArea().allowsHitTesting(false)
             if locked && store.data.settings.appLockEnabled {
                 lockScreen
@@ -81,7 +82,9 @@ struct ContentView: View {
             ? Color(hex: store.data.settings.fluorescentHex) : nil)
         .onAppear {
             KeyboardDismiss314.shared.install() // v314 撳空白閂鍵盤(全app)
-            Task { weatherCode314 = await CurrentWeather290.fetchCode314() }
+            Task { let w = await CurrentWeather290.fetchWeather315()
+                   weatherCode314 = w.code; weatherTemp315 = w.temp }
+            AdsManager.shared.startIfConfigured() // v315 真廣告(ID齊先啟動)
             // v299 新手教學：舊用戶（已揀語言）當全部睇咗唔彈返晒，
             // 新安裝（未揀語言）唔標記，之後逐個首次觸發
             TutorialStore299.checkExistingUser299(
@@ -122,10 +125,27 @@ struct ContentView: View {
         }
     }
 
+    // v315 跟Android weatherFxMode優先次序:雷暴>毛毛雨>有雨/大雨>
+    // 低溫結冰(≤8)>高溫熱熔(≥33)>晴>多雲霧;落雨+≤8加雪
+    private var weatherSnow315: Bool {
+        if weatherFxPreview314 == "snow" { return false }
+        guard weatherFxPreview314.isEmpty,
+              let t = weatherTemp315, t <= 8 else { return false }
+        switch weatherFxKind314 {
+        case .drizzle, .rain, .heavy, .thunder: return true
+        default: return false
+        }
+    }
     private var weatherFxKind314: WeatherFxKind314 {
         switch weatherFxPreview314 {
         case "sunny": return .sunny
+        case "drizzle": return .drizzle
         case "rain": return .rain
+        case "heavy": return .heavy
+        case "thunder": return .thunder
+        case "cloudy": return .cloudy
+        case "heat": return .heat
+        case "freeze": return .freeze
         case "snow": return .snow
         case "none": return .none
         default: break
@@ -133,14 +153,19 @@ struct ContentView: View {
         guard store.data.settings.weatherEffects,
               let code = weatherCode314 else { return .none }
         switch code {
-        case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99:
-            return .rain
-        case 71, 73, 75, 77, 85, 86:
-            return .snow
-        case 0, 1:
-            return .sunny
-        default:
-            return .none
+        case 95, 96, 99: return .thunder
+        case 51, 53, 55, 56, 57: return .drizzle
+        case 61, 80: return .rain          // 有雨
+        case 63, 65, 66, 67, 81, 82: return .heavy // 大雨
+        case 71, 73, 75, 77, 85, 86: return .snow
+        default: break
+        }
+        if let t = weatherTemp315, t <= 8 { return .freeze }
+        if let t = weatherTemp315, t >= 33 { return .heat }
+        switch code {
+        case 0, 1: return .sunny
+        case 2, 3, 45, 48: return .cloudy
+        default: return .none
         }
     }
 
@@ -346,76 +371,188 @@ final class KeyboardDismiss314: NSObject, UIGestureRecognizerDelegate {
     }
 }
 
-// v314 主頁天氣特效:Canvas粒子,雨線/雪花/晴天光芒,唔阻觸摸。
-enum WeatherFxKind314 { case none, sunny, rain, snow }
+// v315 主頁天氣特效跟齊Android:毛毛雨42滴慢/有雨62滴/大雨80滴快
+// (Android毛毛42速度0.55倍、大雨80滴全速,有雨取中間62/0.8倍),
+// 晴太陽+蝴蝶、雷暴閃光+雷電、多雲霧橫越、高溫熱光、結冰冰塊、雪。
+enum WeatherFxKind314 {
+    case none, sunny, drizzle, rain, heavy, thunder, cloudy, heat, freeze, snow
+}
 struct WeatherFxOverlay314: View {
     let kind: WeatherFxKind314
+    var snow315: Bool = false // 落雨+≤8°C加雪(Android v1-146)
     var body: some View {
         if kind != .none {
             TimelineView(.animation) { timeline in
                 Canvas { ctx, size in
                     let t = timeline.date.timeIntervalSinceReferenceDate
                     switch kind {
-                    case .rain:
-                        for i in 0..<90 {
-                            let seed = Double(i) * 37.7
-                            let x = (seed.truncatingRemainder(dividingBy: 100) / 100)
-                                * size.width
-                            let speed = 420.0 + Double(i % 5) * 60
-                            let y = (t * speed + seed * 13)
-                                .truncatingRemainder(dividingBy: size.height + 40) - 20
-                            var path = Path()
-                            path.move(to: CGPoint(x: x, y: y))
-                            path.addLine(to: CGPoint(x: x - 4, y: y + 16))
-                            ctx.stroke(path,
-                                       with: .color(.blue.opacity(0.45)),
-                                       lineWidth: 1.6)
-                        }
-                    case .snow:
-                        for i in 0..<70 {
-                            let seed = Double(i) * 53.3
-                            let baseX = (seed.truncatingRemainder(dividingBy: 100) / 100)
-                                * size.width
-                            let x = baseX + sin(t * 0.9 + seed) * 18
-                            let speed = 36.0 + Double(i % 4) * 14
-                            let y = (t * speed + seed * 7)
-                                .truncatingRemainder(dividingBy: size.height + 20) - 10
-                            let r = 2.0 + Double(i % 3)
-                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y,
-                                                            width: r * 2, height: r * 2)),
-                                     with: .color(.white.opacity(0.85)))
-                        }
-                    case .sunny:
-                        let cx = size.width - 64, cy = 96.0
-                        for i in 0..<12 {
-                            let angle = t * 0.25 + Double(i) * .pi / 6
-                            var path = Path()
-                            path.move(to: CGPoint(x: cx + cos(angle) * 34,
-                                                  y: cy + sin(angle) * 34))
-                            path.addLine(to: CGPoint(x: cx + cos(angle) * 52,
-                                                     y: cy + sin(angle) * 52))
-                            ctx.stroke(path,
-                                       with: .color(.orange.opacity(0.55)),
-                                       lineWidth: 3)
-                        }
-                        ctx.fill(Path(ellipseIn: CGRect(x: cx - 28, y: cy - 28,
-                                                        width: 56, height: 56)),
-                                 with: .color(.yellow.opacity(0.75)))
-                        for i in 0..<24 {
-                            let seed = Double(i) * 41.9
-                            let x = (seed.truncatingRemainder(dividingBy: 100) / 100)
-                                * size.width
-                            let y = ((seed * 3).truncatingRemainder(dividingBy: 100) / 100)
-                                * size.height * 0.6
-                            let tw = 0.35 + 0.65 * abs(sin(t * 1.6 + seed))
-                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y,
-                                                            width: 4, height: 4)),
-                                     with: .color(.yellow.opacity(tw * 0.8)))
-                        }
-                    case .none:
-                        break
+                    case .drizzle: drawRain315(ctx, size, t, drops: 42, speedMul: 0.55, alpha: 0.33)
+                    case .rain: drawRain315(ctx, size, t, drops: 62, speedMul: 0.8, alpha: 0.42)
+                    case .heavy: drawRain315(ctx, size, t, drops: 80, speedMul: 1.0, alpha: 0.47)
+                    case .thunder:
+                        drawRain315(ctx, size, t, drops: 80, speedMul: 1.0, alpha: 0.47)
+                        drawThunder315(ctx, size, t)
+                    case .snow: drawSnow315(ctx, size, t, drops: 80)
+                    case .sunny: drawSunny315(ctx, size, t)
+                    case .cloudy: drawCloudy315(ctx, size, t)
+                    case .heat: drawHeat315(ctx, size, t)
+                    case .freeze: drawFreeze315(ctx, size, t)
+                    case .none: break
                     }
+                    if snow315 { drawSnow315(ctx, size, t, drops: 62) }
                 }
+            }
+        }
+    }
+    private func drawRain315(_ ctx: GraphicsContext, _ size: CGSize,
+                             _ t: Double, drops: Int,
+                             speedMul: Double, alpha: Double) {
+        for i in 0..<drops {
+            let seed = Double(i) * 37.7
+            let x = (seed.truncatingRemainder(dividingBy: 100) / 100) * size.width
+            let speed = (460.0 + Double(i % 5) * 70) * speedMul
+            let y = (t * speed + seed * 13)
+                .truncatingRemainder(dividingBy: size.height + 40) - 20
+            let len = (14.0 + Double(i % 4) * 4) * (speedMul < 0.7 ? 0.7 : 1)
+            var path = Path()
+            path.move(to: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x - 4, y: y + len))
+            ctx.stroke(path, with: .color(.blue.opacity(alpha)), lineWidth: 1.6)
+        }
+        // 水花(Android splash:毛毛9/大雨16)
+        let splashes = drops <= 42 ? 9 : 16
+        for i in 0..<splashes {
+            let seed = Double(i) * 61.3
+            let x = (seed.truncatingRemainder(dividingBy: 100) / 100) * size.width
+            let y = ((seed * 1.7).truncatingRemainder(dividingBy: 85) / 100) * size.height
+            let age = (t * 1.4 + seed).truncatingRemainder(dividingBy: 1)
+            let r = 3 + age * 9
+            ctx.stroke(Path(ellipseIn: CGRect(x: x - r, y: y - r * 0.35,
+                                              width: r * 2, height: r * 0.7)),
+                       with: .color(.blue.opacity(0.35 * (1 - age))), lineWidth: 1.2)
+        }
+    }
+    private func drawSnow315(_ ctx: GraphicsContext, _ size: CGSize,
+                             _ t: Double, drops: Int) {
+        for i in 0..<drops {
+            let seed = Double(i) * 53.3
+            let baseX = (seed.truncatingRemainder(dividingBy: 100) / 100) * size.width
+            let x = baseX + sin(t * 0.9 + seed) * 18
+            let speed = 36.0 + Double(i % 4) * 14
+            let y = (t * speed + seed * 7)
+                .truncatingRemainder(dividingBy: size.height + 20) - 10
+            let r = 2.0 + Double(i % 3)
+            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y, width: r * 2, height: r * 2)),
+                     with: .color(.white.opacity(0.85)))
+        }
+    }
+    private func drawThunder315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        // 每約9秒閃一次:全屏閃光+兩條雷電前後腳(Android)
+        let cycle = t.truncatingRemainder(dividingBy: 9)
+        if cycle < 0.18 {
+            ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                     with: .color(.white.opacity(0.35 * (1 - cycle / 0.18))))
+        }
+        for bolt in 0..<2 {
+            let start = Double(bolt) * 0.9
+            guard cycle >= start, cycle < start + 0.45 else { continue }
+            let fade = 1 - (cycle - start) / 0.45
+            var x = size.width * (bolt == 0 ? 0.3 : 0.68)
+            var path = Path(); path.move(to: CGPoint(x: x, y: 0))
+            for seg in 1...8 {
+                x += sin(Double(seg) * 2.3 + Double(bolt) * 5) * 22
+                path.addLine(to: CGPoint(x: x, y: size.height * 0.55 * Double(seg) / 8))
+            }
+            ctx.stroke(path, with: .color(.yellow.opacity(0.9 * fade)), lineWidth: 3)
+        }
+    }
+    private func drawSunny315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        let cx = size.width - 64, cy = 96.0
+        for i in 0..<12 {
+            let angle = t * 0.25 + Double(i) * .pi / 6
+            var path = Path()
+            path.move(to: CGPoint(x: cx + cos(angle) * 34, y: cy + sin(angle) * 34))
+            path.addLine(to: CGPoint(x: cx + cos(angle) * 52, y: cy + sin(angle) * 52))
+            ctx.stroke(path, with: .color(.orange.opacity(0.55)), lineWidth: 3)
+        }
+        ctx.fill(Path(ellipseIn: CGRect(x: cx - 28, y: cy - 28, width: 56, height: 56)),
+                 with: .color(.yellow.opacity(0.75)))
+        // 蝴蝶5隻(Android FLIES=5)
+        let cols: [Color] = [.pink, .yellow, .cyan, .purple, .orange]
+        for i in 0..<5 {
+            let seed = Double(i) * 1.7
+            let x = size.width * (0.18 + 0.15 * Double(i)) + sin(t * 0.7 + seed) * 26
+            let y = size.height * (0.25 + 0.11 * Double(i)) + cos(t * 1.1 + seed) * 16
+            let flap = 4 + 5 * abs(sin(t * 9 + seed))
+            ctx.fill(Path(ellipseIn: CGRect(x: x - flap - 4, y: y - 4,
+                                            width: flap + 4, height: 8)),
+                     with: .color(cols[i].opacity(0.8)))
+            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y - 4,
+                                            width: flap + 4, height: 8)),
+                     with: .color(cols[i].opacity(0.8)))
+        }
+    }
+    private func drawCloudy315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        // 兩團雲霧每7秒橫越,第二團遲1.2秒(Android)
+        forcloudIdx in 0..<2 {
+            let cycle = (t - Double(cloudIdx) * 1.2).truncatingRemainder(dividingBy: 7)
+            guard cycle >= 0, cycle < 5 else { continue }
+            let prog = cycle / 5
+            let dir: Double =cloudIdx == 0 ? 1 : -1
+            let cx = dir > 0 ? -120 + prog * (size.width + 240)
+                             : size.width + 120 - prog * (size.width + 240)
+            let cy = size.height * (cloudIdx == 0 ? 0.32 : 0.55)
+            let scale =cloudIdx == 0 ? 1.0 : 0.8
+            for j in 0..<5 {
+                let ox = Double(j - 2) * 52 * scale
+                let oy = sin(Double(j) * 1.9) * 14
+                let w = 130 * scale, h = 52 * scale
+                ctx.fill(Path(ellipseIn: CGRect(x: cx + ox - w / 2, y: cy + oy - h / 2,
+                                                width: w, height: h)),
+                         with: .color(.gray.opacity(0.20)))
+            }
+        }
+    }
+    private func drawHeat315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        // 熱光+上升熱浪紋;日期數字熱熔喺DayCell做
+        ctx.fill(Path(CGRect(origin: .zero, size: size)),
+                 with: .color(.orange.opacity(0.10 + 0.04 * sin(t * 1.3))))
+        for i in 0..<14 {
+            let seed = Double(i) * 43.1
+            let baseX = (seed.truncatingRemainder(dividingBy: 100) / 100) * size.width
+            var path = Path()
+            for seg in 0...10 {
+                let y = size.height - Double(seg) * size.height / 10
+                let x = baseX + sin(t * 2.2 + seed + Double(seg) * 0.8) * 7
+                if seg == 0 { path.move(to: CGPoint(x: x, y: y)) }
+                else { path.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            ctx.stroke(path, with: .color(.orange.opacity(0.30)), lineWidth: 2)
+        }
+    }
+    private func drawFreeze315(_ ctx: GraphicsContext, _ size: CGSize, _ t: Double) {
+        // 冰塊4塊(Android目標3-5塊)+冰紋,慢慢結出嚟
+        let spots: [(Double, Double, Double)] = [
+            (0.24, 0.22, 1.0), (0.74, 0.38, 0.8), (0.36, 0.62, 1.15), (0.80, 0.78, 0.7)]
+        for (i, spot) in spots.enumerated() {
+            let grow = min(1, max(0, (t.truncatingRemainder(dividingBy: 24)
+                - Double(i) * 2) / 3))
+            guard grow > 0 else { continue }
+            let cx = size.width * spot.0, cy = size.height * spot.1
+            let rx = size.width * 0.19 * spot.2 * grow
+            let ry = 74 * spot.2 * grow
+            ctx.fill(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry,
+                                            width: rx * 2, height: ry * 2)),
+                     with: .color(.cyan.opacity(0.28)))
+            ctx.stroke(Path(ellipseIn: CGRect(x: cx - rx, y: cy - ry,
+                                              width: rx * 2, height: ry * 2)),
+                       with: .color(.white.opacity(0.65)), lineWidth: 1.6)
+            for j in 0..<4 {
+                let angle = Double(j) * 1.57 + Double(i)
+                var path = Path(); path.move(to: CGPoint(x: cx, y: cy))
+                path.addLine(to: CGPoint(x: cx + cos(angle) * rx * 0.85,
+                                         y: cy + sin(angle) * ry * 0.85))
+                ctx.stroke(path, with: .color(.white.opacity(0.55)), lineWidth: 1.2)
             }
         }
     }

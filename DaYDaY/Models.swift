@@ -765,25 +765,8 @@ struct HomeBackground288: View {
 struct BannerAdPlaceholder295: View {
     @EnvironmentObject var store: Store
     var body: some View {
-        if !store.adsRemovedEffective {
-            HStack {
-                Text("廣告").font(.caption2.bold())
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Color.yellow.opacity(0.85))
-                    .foregroundColor(.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                Spacer()
-                Text("橫額廣告預留位").font(.caption).foregroundColor(.secondary)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .frame(height: 50)
-            .background(Color(.secondarySystemBackground).opacity(0.92))
-            .overlay(RoundedRectangle(cornerRadius: 8)
-                .stroke(Color.secondary.opacity(0.35)))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .accessibilityLabel("廣告預留位")
-        }
+        // v315 真橫額(本月事務上面/日記日期下面共用),去廣告唔顯示
+        BannerAdView315(adsRemoved: store.adsRemovedEffective)
     }
 }
 extension View {

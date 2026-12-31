@@ -56,6 +56,38 @@ enum CurrentWeather290 {
         d.set(Date().timeIntervalSince1970, forKey: "dayday.weather.codeAt314")
         return decoded.current.weather_code
     }
+    // v315 一次過拎天氣碼+溫度(熱熔≥33/結冰≤8/落雨加雪要用溫度)
+    static func fetchWeather315() async -> (code: Int?, temp: Double?) {
+        let d = UserDefaults.standard
+        let at = d.double(forKey: "dayday.weather.codeAt314")
+        if at > 0, Date().timeIntervalSince1970 - at < 1800,
+           let c = d.object(forKey: "dayday.weather.code314") as? Int {
+            return (c, d.object(forKey: "dayday.weather.temp290") as? Double)
+        }
+        var lat = 22.3118, lon = 114.1700
+        if let la = d.object(forKey: "dayday.weather.lat290") as? Double,
+           let lo = d.object(forKey: "dayday.weather.lon290") as? Double {
+            lat = la; lon = lo
+        }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)"
+            + "&current=weather_code,temperature_2m&timezone=Asia%2FHong_Kong"
+        struct Resp: Decodable {
+            struct Cur: Decodable { let weather_code: Int; let temperature_2m: Double }
+            let current: Cur
+        }
+        guard let url = URL(string: urlStr),
+              let (raw, _) = try? await URLSession.shared.data(from: url),
+              let decoded = try? JSONDecoder().decode(Resp.self, from: raw)
+        else {
+            return (d.object(forKey: "dayday.weather.code314") as? Int,
+                    d.object(forKey: "dayday.weather.temp290") as? Double)
+        }
+        d.set(decoded.current.weather_code, forKey: "dayday.weather.code314")
+        d.set(decoded.current.temperature_2m, forKey: "dayday.weather.temp290")
+        d.set(Date().timeIntervalSince1970, forKey: "dayday.weather.codeAt314")
+        d.set(Date().timeIntervalSince1970, forKey: "dayday.weather.tempAt290")
+        return (decoded.current.weather_code, decoded.current.temperature_2m)
+    }
     static func fetchTempText() async -> String? {
         if let cached = cachedTempText() { return cached }
         let d = UserDefaults.standard

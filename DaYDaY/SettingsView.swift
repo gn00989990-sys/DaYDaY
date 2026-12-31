@@ -23,10 +23,7 @@ struct SettingsView: View {
     @State private var devTapCount = 0
     @State private var showDevPIN = false
     @State private var showDevPanel = false
-    // Fake test-mode ad box on settings entry
-    @State private var showFakeAd = false
-    @AppStorage("dayday.testAdRemoved") private var testAdRemoved = false
-    @AppStorage("dayday.fakeAdLastShown") private var fakeAdLastShown = 0.0
+    // v315 真廣告(入設定全畫面,見AdsManager)
     @State private var cloudBusy = false
     @State private var cloudRefresh = 0
     @State private var confirmDisconnect291: CloudProvider? = nil // v1-291 中斷二次確認
@@ -215,15 +212,10 @@ struct SettingsView: View {
                     && !cloudTutShownThisSession299 {
                     cloudTutShownThisSession299 = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                        if !showFakeAd {
-                            showCloudTut299 = true
-                        } else {
-                            cloudTutShownThisSession299 = false
-                        }
+                        showCloudTut299 = true
                     }
                 }
             }
-            .sheet(isPresented: $showFakeAd) { fakeAdSheet }
             // v300 入咗模擬新用戶:閂設定版,等揀語言畫面出嚟
             .onReceive(NotificationCenter.default.publisher(
                 for: Sim300.enteredNotification)) { _ in
@@ -1030,52 +1022,10 @@ struct SettingsView: View {
     }
     // MARK: - Fake test-mode ad box (settings entry only)
     private func maybeShowFakeAd() {
-        guard store.data.settings.testModeFree,
-              !store.data.settings.adsRemoved, !testAdRemoved else { return }
-        let now = Date().timeIntervalSince1970
-        guard now - fakeAdLastShown >= 90 else { return }   // 90s free re-entry
-        fakeAdLastShown = now
-        showFakeAd = true
-    }
-
-    private var fakeAdSheet: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Spacer()
-                // Faint close: dismisses without granting test ad removal.
-                Button {
-                    showFakeAd = false
-                } label: {
-                    Image(systemName: "xmark").foregroundColor(.secondary.opacity(0.35))
-                }
-            }
-            Text("廣告").font(.caption).foregroundColor(.secondary)
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color(hex: store.data.settings.softHex))
-                .frame(height: 180)
-                .overlay(
-                    VStack(spacing: 8) {
-                        Text("🧪").font(.system(size: 44))
-                        Text("測試模式廣告").bold()
-                        Text("呢個係假廣告框，唔係真廣告，唔會賺錢。")
-                            .font(.caption).foregroundColor(.secondary)
-                    })
-            Button {
-                // First-popup grant: test-mode ad removal only. This is a
-                // separate flag and never writes the paid adsRemoved flag.
-                testAdRemoved = true
-                showFakeAd = false
-                message = "已領取測試模式去廣告"
-            } label: {
-                Text("領取測試模式去廣告").bold()
-                    .frame(maxWidth: .infinity, minHeight: 48)
-            }
-            .background(Color.red).foregroundColor(.white)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            Spacer()
-        }
-        .padding()
-        .presentationDetents([.medium])
+        // v315 入設定真全畫面廣告,120秒冷卻(AdsManager入面計),
+        // 買咗/推薦去廣告唔出;ID未填唔出,唔用假廣告
+        AdsManager.shared.maybeShowSettingsInterstitial(
+            adsRemoved: store.adsRemovedEffective)
     }
 
     // MARK: - Binding helpers
@@ -1551,10 +1501,23 @@ struct DeveloperPanelView: View {
                 }
                 // v314 天氣特效預覽:撳完閂面板返主頁即時睇
                 Section("🌦️ 天氣特效預覽") {
+                    // v315 跟齊Android:毛毛雨/有雨/大雨分開+雷暴/多雲霧/熱熔/結冰
                     HStack(spacing: 10) {
                         Button("☀️ 晴") { weatherFxPreview314 = "sunny"; dismiss() }
-                        Button("🌧️ 雨") { weatherFxPreview314 = "rain"; dismiss() }
+                        Button("🌦️ 毛毛雨") { weatherFxPreview314 = "drizzle"; dismiss() }
+                        Button("🌧️ 有雨") { weatherFxPreview314 = "rain"; dismiss() }
+                    }
+                    .buttonStyle(.bordered)
+                    HStack(spacing: 10) {
+                        Button("⛈️ 大雨") { weatherFxPreview314 = "heavy"; dismiss() }
+                        Button("🌩️ 雷暴") { weatherFxPreview314 = "thunder"; dismiss() }
                         Button("❄️ 雪") { weatherFxPreview314 = "snow"; dismiss() }
+                    }
+                    .buttonStyle(.bordered)
+                    HStack(spacing: 10) {
+                        Button("☁️ 多雲霧") { weatherFxPreview314 = "cloudy"; dismiss() }
+                        Button("🔥 熱熔") { weatherFxPreview314 = "heat"; dismiss() }
+                        Button("🧊 結冰") { weatherFxPreview314 = "freeze"; dismiss() }
                     }
                     .buttonStyle(.bordered)
                     HStack(spacing: 10) {

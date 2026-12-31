@@ -1,136 +1,114 @@
 import Foundation
+import SwiftUI
 import UIKit
+#if canImport(GoogleMobileAds)
+import GoogleMobileAds
+#endif
 
-// MARK: - Ads (synced with Android v1-126 behaviour, real ads DISCONNECTED)
+// MARK: - v315 真廣告(用戶定:iOS 得佢用,照用真廣告,唔用假廣告)
 //
-// Android parity (v1-101…v1-126):
-//   * Real AdMob is disconnected for now ("測試模式免費" unified switch).
-//     No Google Mobile Ads SDK, no App ID / unit ID in this build — and
-//     never put fake/placeholder IDs in. Android IDs do NOT work on iOS.
-//   * Test mode shows a FAKE interstitial instead of a real ad:
-//       - Entering Settings （工具箱）: at most once per 90 seconds
-//         (free re-entry inside 90s).
-//       - Progressive counting: new event / anniversary / 預購 / 記數
-//         each count 1 (edits do NOT count, exempt sources skip).
-//         Threshold steps down 15 → 13 → 10 → 8 → 6 → 5 (stays at 5);
-//         after 2 days with no counting ad the threshold rises one step.
-//       - The FIRST fake ad is a popup that grants test-mode ad removal
-//         when the grant button is tapped; the faint ✕ dismisses it
-//         WITHOUT granting. Test removal is stored separately and never
-//         writes the permanent/paid `adsRemoved` flag.
-//   * Paid ad removal (HK$78, StoreKit — not wired yet), referral removal
-//     and developer removal are separate sources on Android; here the
-//     caller passes the permanent flag in as `adsRemoved`.
-//   * Never state exact ad counts/thresholds in the paid-removal dialog
-//     shown to users (owner's choice on Android).
-//
-// To switch real iOS ads ON at formal launch (owner's 正式上架備忘 #1:
-// 將廣告連返上線，需課金解鎖）:
-//   1. AdMob console → add an iOS app "DaYDaY" (bundle com.siusang.dayday)
-//      → create an interstitial unit. You get an iOS App ID
-//      (ca-app-pub-…~…) and unit ID (ca-app-pub-…/…).
-//   2. Xcode → File > Add Package Dependencies >
-//      https://github.com/googleads/swift-package-manager-google-mobile-ads
-//      → add GoogleMobileAds + GoogleUserMessagingPlatform to the target.
-//   3. Info.plist → add GADApplicationIdentifier = iOS App ID, plus
-//      SKAdNetworkItems copied from Google's current iOS docs, and
-//      NSUserTrackingUsageDescription if you request ATT.
-//   4. Fill AdsConfig.iosAppID / iosInterstitialUnitID below, set
-//      realAdsEnabled = true and testModeFakeAds = false, then implement
-//      the #if canImport(GoogleMobileAds) block (UMP consent →
-//      MobileAds.shared.start() → preload InterstitialAd → present from
-//      top view controller; on dismiss/failure just continue — the
-//      underlying screen is already visible).
-//   5. Update PrivacyInfo.xcprivacy + App Store Connect App Privacy
-//      labels (Identifiers / Usage Data) per Google's SDK manifest, and
-//      link the app in AdMob once the production listing exists
-//      (closed/TestFlight builds cannot complete AdMob app review).
-//   6. NEVER tap your own real ads while testing — use test mode /
-//      AdMob test devices only.
+// ⚠️ 未填 iOS AdMob ID:code 入面冇現成 iOS App ID / 廣告單位 ID,
+// Android ID 唔可以用喺 iOS,唔可以作 ID。所以下面三個 ID 留空
+// 標明 TODO,填返真 ID 之前唔會出廣告(亦唔會出假廣告頂替)。
+// 填 ID 步驟:
+//   1. AdMob 後台加 iOS app「DaYDaY」(bundle com.dayday.sang),
+//      開全畫面單位 + 橫額單位,攞 App ID(ca-app-pub-…~…)同
+//      兩個單位 ID(ca-app-pub-…/…)。
+//   2. 填入下面 iosAppID / iosInterstitialUnitID / iosBannerUnitID。
+//   3. Info.plist 加 GADApplicationIdentifier = App ID,加
+//      SKAdNetworkItems(跟 Google iOS 文件抄)。
+// Google Mobile Ads SDK 已用 Swift Package 駁入 project.pbxproj,
+// ID 齊先會 start SDK(冇 App ID 就 start 會 crash,所以有 guard)。
 enum AdsConfig {
-    /// Master switch mirroring Android's single test-mode-free constant.
-    /// Flip both at formal launch once the steps above are done.
-    static let realAdsEnabled = false
-    static let testModeFakeAds = true
+    static let realAdsEnabled = true
+    // TODO(v315):填真 iOS AdMob ID,唔好填 Android ID / 作 ID
+    static let iosAppID = ""              // ca-app-pub-…~…
+    static let iosInterstitialUnitID = "" // ca-app-pub-…/… 全畫面
+    static let iosBannerUnitID = ""       // ca-app-pub-…/… 橫額
 
-    static let iosAppID = ""             // ca-app-pub-…~… (create iOS app in AdMob)
-    static let iosInterstitialUnitID = "" // ca-app-pub-…/… (iOS interstitial unit)
-
-    static let settingsCooldown: TimeInterval = 90          // seconds
-    static let countingThresholds = [15, 13, 10, 8, 6, 5]  // steps down, stays at 5
-    static let thresholdRiseAfter: TimeInterval = 2 * 24 * 60 * 60  // 2 days
+    static let settingsCooldown: TimeInterval = 120  // v315 入設定120秒唔再出
+    static let countingThresholds = [15, 13, 10, 8, 6, 5] // 之後停喺5
+    static let thresholdRiseAfter: TimeInterval = 2 * 24 * 60 * 60
+    static var configured: Bool {
+        realAdsEnabled && !iosAppID.isEmpty && !iosInterstitialUnitID.isEmpty
+    }
 }
 
-/// Sources that feed the progressive counter. Only NEW items count;
-/// edits never call this. `.exempt` = sources Android exempts.
+/// v315 門檻計數來源:事件/記數/日記/紀念日新增或修改確定各計1。
 enum AdCountingSource {
-    case newEvent, newAnniversary, newPreorder, newExpense
-    case exempt
+    case event, expense, diary, anniversary
 }
 
 @MainActor
 final class AdsManager {
     static let shared = AdsManager()
     private init() {}
-
     private let defaults = UserDefaults.standard
     private enum Key {
         static let lastSettingsAdAt = "dayday.ads.lastSettingsAdAt"
         static let countingCount = "dayday.ads.countingCount"
         static let thresholdIndex = "dayday.ads.thresholdIndex"
         static let lastCountingAdAt = "dayday.ads.lastCountingAdAt"
-        static let firstFakeShown = "dayday.ads.firstFakeShown"
-        static let testAdsRemoved = "dayday.ads.testAdsRemoved"
+    }
+    #if canImport(GoogleMobileAds)
+    private var interstitial: InterstitialAd?
+    private var loading = false
+    private var started = false
+    private let adDelegate = AdsDelegate315()
+    #endif
+
+    func startIfConfigured() {
+        #if canImport(GoogleMobileAds)
+        guard AdsConfig.configured, !started else { return }
+        started = true
+        MobileAds.shared.start(completionHandler: nil)
+        preload()
+        #endif
+    }
+    private func preload() {
+        #if canImport(GoogleMobileAds)
+        guard AdsConfig.configured, interstitial == nil, !loading else { return }
+        loading = true
+        InterstitialAd.load(with: AdsConfig.iosInterstitialUnitID,
+                            request: Request()) { [weak self] ad, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.loading = false
+                self.interstitial = ad
+                ad?.fullScreenContentDelegate = self.adDelegate
+                self.adDelegate.onDismiss = { [weak self] in
+                    self?.interstitial = nil
+                    self?.preload()
+                }
+            }
+        }
+        #endif
     }
 
-    /// Test-mode removal granted by the first fake-ad popup.
-    /// Deliberately separate from the permanent/paid flag.
-    var testAdsRemoved: Bool {
-        get { defaults.bool(forKey: Key.testAdsRemoved) }
-        set { defaults.set(newValue, forKey: Key.testAdsRemoved) }
-    }
-
-    private var adsActive: Bool {
-        AdsConfig.testModeFakeAds || (AdsConfig.realAdsEnabled
-            && !AdsConfig.iosInterstitialUnitID.isEmpty)
-    }
-
-    // MARK: Settings-entry interstitial (90s free re-entry)
-
-    /// Call when entering Settings/工具箱. `adsRemoved` is the permanent
-    /// (paid/referral/developer) flag from app settings.
+    /// 入設定全畫面:120秒內唔再出。買咗去廣告(adsRemoved)唔出。
     func maybeShowSettingsInterstitial(adsRemoved: Bool) {
-        guard adsActive, !adsRemoved, !testAdsRemoved else { return }
+        guard AdsConfig.configured, !adsRemoved else { return }
         let now = Date().timeIntervalSince1970
-        let last = defaults.double(forKey: Key.lastSettingsAdAt)
-        guard now - last >= AdsConfig.settingsCooldown else { return }
+        guard now - defaults.double(forKey: Key.lastSettingsAdAt)
+                >= AdsConfig.settingsCooldown else { return }
         defaults.set(now, forKey: Key.lastSettingsAdAt)
         showInterstitial()
     }
 
-    // MARK: Progressive counting interstitial
-
-    /// Call after a NEW event/anniversary/預購/記數 is created.
-    /// Returns true if an interstitial was shown.
+    /// 門檻制:15>13>10>8>6>5,到門檻出全畫面,之後下一級,停喺5。
     @discardableResult
     func recordCountingAction(source: AdCountingSource, adsRemoved: Bool) -> Bool {
-        guard source != .exempt, adsActive, !adsRemoved, !testAdsRemoved
-        else { return false }
-
+        guard AdsConfig.configured, !adsRemoved else { return false }
         var index = min(max(defaults.integer(forKey: Key.thresholdIndex), 0),
                         AdsConfig.countingThresholds.count - 1)
-        // Threshold rises one step after 2 days with no counting ad.
         let lastAd = defaults.double(forKey: Key.lastCountingAdAt)
         if lastAd > 0,
            Date().timeIntervalSince1970 - lastAd >= AdsConfig.thresholdRiseAfter,
            index > 0 {
             index -= 1
             defaults.set(index, forKey: Key.thresholdIndex)
-            // Restart the 2-day clock so it rises at most one step per
-            // quiet period instead of snapping back to 15 at once.
             defaults.set(Date().timeIntervalSince1970, forKey: Key.lastCountingAdAt)
         }
-
         let count = defaults.integer(forKey: Key.countingCount) + 1
         guard count >= AdsConfig.countingThresholds[index] else {
             defaults.set(count, forKey: Key.countingCount)
@@ -144,34 +122,22 @@ final class AdsManager {
         return true
     }
 
-    // MARK: Presentation
-
     private func showInterstitial() {
-        if AdsConfig.realAdsEnabled, !AdsConfig.iosInterstitialUnitID.isEmpty {
-            #if canImport(GoogleMobileAds)
-            // TODO at launch (see header step 4): present the preloaded
-            // InterstitialAd from Self.topViewController(); reload after
-            // dismiss. Until the SDK is added this branch is a no-op and
-            // testModeFakeAds should stay true.
-            #endif
-            return
-        }
-        guard AdsConfig.testModeFakeAds else { return }
-        let isFirst = !defaults.bool(forKey: Key.firstFakeShown)
-        defaults.set(true, forKey: Key.firstFakeShown)
-        // Small delay so we never present during a navigation transition
-        // (Settings calls this from onAppear).
+        #if canImport(GoogleMobileAds)
+        startIfConfigured()
+        // 等轉頁/閂sheet完成先出,唔好撞 navigation transition
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            guard let self, let top = Self.topViewController(),
-                  top.presentedViewController == nil else { return }
-            let fake = FakeAdViewController(isFirst: isFirst) { granted in
-                if granted { self.testAdsRemoved = true }
+            guard let self, let ad = self.interstitial,
+                  let top = Self.topViewController(),
+                  top.presentedViewController == nil else {
+                self?.preload()
+                return
             }
-            fake.modalPresentationStyle = .fullScreen
-            top.present(fake, animated: true)
+            self.interstitial = nil
+            ad.present(from: top)
         }
+        #endif
     }
-
     private static func topViewController() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
@@ -185,85 +151,60 @@ final class AdsManager {
     }
 }
 
-/// Fake test-mode interstitial. First showing = grant popup: the grant
-/// button turns on test-mode ad removal; the faint ✕ dismisses without
-/// granting (Android parity). Later showings are a plain fake ad.
-private final class FakeAdViewController: UIViewController {
-    private let isFirst: Bool
-    private let onFinish: (Bool) -> Void
-
-    init(isFirst: Bool, onFinish: @escaping (Bool) -> Void) {
-        self.isFirst = isFirst
-        self.onFinish = onFinish
-        super.init(nibName: nil, bundle: nil)
+#if canImport(GoogleMobileAds)
+private final class AdsDelegate315: NSObject, FullScreenContentDelegate {
+    var onDismiss: (() -> Void)?
+    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) { onDismiss?() }
+    func ad(_ ad: FullScreenPresentingAd,
+            didFailToPresentFullScreenContentWithError error: Error) { onDismiss?() }
+}
+private struct BannerRepresentable315: UIViewRepresentable {
+    func makeUIView(context: Context) -> BannerView {
+        let banner = BannerView(adSize: AdSizeBanner)
+        banner.adUnitID = AdsConfig.iosBannerUnitID
+        banner.rootViewController = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }?.rootViewController
+        banner.load(Request())
+        return banner
     }
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
+    func updateUIView(_ uiView: BannerView, context: Context) {}
+}
+#endif
 
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .systemBackground
-
-        let title = UILabel()
-        title.text = isFirst ? "🎁 測試模式免費" : "廣告（測試模式）"
-        title.font = .boldSystemFont(ofSize: 28)
-        title.textAlignment = .center
-
-        let body = UILabel()
-        body.numberOfLines = 0
-        body.textAlignment = .center
-        body.textColor = .secondaryLabel
-        body.text = isFirst
-            ? "而家係測試模式，撳下面個掣即刻免費刪除廣告（測試用，唔影響正式付費狀態）。"
-            : "呢度將來會出真廣告，而家測試模式顯示假廣告，唔會產生任何收益。"
-
-        let stack = UIStackView(arrangedSubviews: [title, body])
-        stack.axis = .vertical
-        stack.spacing = 16
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-
-        if isFirst {
-            let grant = UIButton(type: .system)
-            grant.setTitle("✓ 免費刪除廣告（測試模式）", for: .normal)
-            grant.titleLabel?.font = .boldSystemFont(ofSize: 18)
-            grant.backgroundColor = .systemRed
-            grant.setTitleColor(.white, for: .normal)
-            grant.layer.cornerRadius = 12
-            grant.addTarget(self, action: #selector(grantTapped), for: .touchUpInside)
-            grant.heightAnchor.constraint(equalToConstant: 52).isActive = true
-            stack.addArrangedSubview(grant)
+/// v315 橫額廣告:買咗去廣告唔顯示;ID 未填顯示標明未填ID嘅廣告位
+/// (唔扮真廣告);ID 齊出真 AdMob 橫額。
+struct BannerAdView315: View {
+    let adsRemoved: Bool
+    var body: some View {
+        if !adsRemoved {
+            #if canImport(GoogleMobileAds)
+            if AdsConfig.configured && !AdsConfig.iosBannerUnitID.isEmpty {
+                BannerRepresentable315().frame(height: 50)
+            } else { placeholder315 }
+            #else
+            placeholder315
+            #endif
         }
-
-        NSLayoutConstraint.activate([
-            stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 32),
-            stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -32),
-        ])
-
-        // Faint ✕ top-right: dismisses without granting (first popup) /
-        // closes the fake ad (later showings).
-        let close = UIButton(type: .system)
-        close.setTitle("✕", for: .normal)
-        close.setTitleColor(.tertiaryLabel, for: .normal)
-        close.titleLabel?.font = .systemFont(ofSize: 20)
-        close.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
-        close.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(close)
-        NSLayoutConstraint.activate([
-            close.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
-            close.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            close.widthAnchor.constraint(equalToConstant: 44),
-            close.heightAnchor.constraint(equalToConstant: 44),
-        ])
     }
-
-    @objc private func grantTapped() {
-        onFinish(true)
-        dismiss(animated: true)
-    }
-    @objc private func closeTapped() {
-        onFinish(false)
-        dismiss(animated: true)
+    private var placeholder315: some View {
+        HStack {
+            Text("廣告").font(.caption2.bold())
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .background(Color.yellow.opacity(0.85))
+                .foregroundColor(.black)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+            Spacer()
+            Text("橫額廣告位（未填 iOS AdMob ID）")
+                .font(.caption).foregroundColor(.secondary)
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 50)
+        .background(Color(.secondarySystemBackground).opacity(0.92))
+        .overlay(RoundedRectangle(cornerRadius: 8)
+            .stroke(Color.secondary.opacity(0.35)))
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel("廣告位未填ID")
     }
 }

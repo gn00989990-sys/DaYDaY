@@ -1251,6 +1251,7 @@ struct DayID: Identifiable { let date: Date; var id: String { date.key } }
 // 4 pure shift (large). shiftAlpha = shift colour transparency.
 struct DayCell: View {
     @EnvironmentObject var store: Store
+    @AppStorage("dayday.weatherFxPreview314") private var weatherFxPreview315 = "" // v315熱熔
     let day: Date
     let inMonth: Bool
     let highlightShift: String?
@@ -1394,6 +1395,34 @@ struct DayCell: View {
             .clipShape(RoundedRectangle(cornerRadius: 4))
     }
 
+    // v315 高溫熱熔:≥33°C(或面板預覽熱熔)約1/3日期數字拉長滴落變橙,循環生返
+    private var heatMelt315: Bool {
+        if weatherFxPreview315 == "heat" { return true }
+        guard weatherFxPreview315.isEmpty, settings.weatherEffects,
+              let t = UserDefaults.standard.object(forKey: "dayday.weather.temp290") as? Double
+        else { return false }
+        return t >= 33
+    }
+    @ViewBuilder private var dayNumber315: some View {
+        let d = Calendar.hk.component(.day, from: day)
+        if heatMelt315 && d % 3 == 0 {
+            TimelineView(.animation) { tl in
+                let cycle = (tl.date.timeIntervalSinceReferenceDate
+                    + Double(d) * 0.7).truncatingRemainder(dividingBy: 9) / 9
+                let melt = cycle < 0.55 ? cycle / 0.55 : max(0, 1 - (cycle - 0.55) / 0.45)
+                Text("\(d)")
+                    .lineLimit(1).minimumScaleFactor(0.45)
+                    .foregroundColor(Color.orange.opacity(0.55 + 0.45 * melt))
+                    .scaleEffect(x: 1 - 0.12 * melt, y: 1 + 0.55 * melt, anchor: .top)
+                    .offset(y: 5 * melt)
+                    .opacity(1 - 0.25 * melt)
+            }
+        } else {
+            Text("\(d)")
+                .lineLimit(1).minimumScaleFactor(0.45)
+                .foregroundColor(day.key == Date().key ? .red : ink)
+        }
+    }
     private func standardCell(holiday: (String, Bool)?, evs: [CalEvent],
                               annivs: [Anniversary], hasMoney289: Bool) -> some View {
         // v1-289 格位有限:有假期名/金額標籤嗰陣事件少顯示一項,
@@ -1401,13 +1430,9 @@ struct DayCell: View {
         let shownEvs = max(1, 3 - (holiday != nil ? 1 : 0) - (hasMoney289 ? 1 : 0))
         return VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 2) {
-                Text("\(Calendar.hk.component(.day, from: day))")
+                dayNumber315
                     .font(.system(size: fs(12), weight: .bold))
-                    // v1-288 日期數字橫排一行自動縮,UI110%都唔好
-                    // 俾班次圓圈逼到「30」變上下兩行
-                    .lineLimit(1).minimumScaleFactor(0.45)
                     .layoutPriority(2)
-                    .foregroundColor(day.key == Date().key || holiday != nil ? .red : ink)
                 Spacer(minLength: 0)
                 if mode == 1 && !shift.isEmpty {
                     // circle around the shift's first character
@@ -1816,7 +1841,7 @@ struct EventEditView: View {
                         if let m = event.reminderMinutes {
                             event.reminderMinutes = min(max(m, 1), 10080)
                         }
-                        store.upsertEvent(event); dismiss()
+                        store.upsertEvent(event); AdsManager.shared.recordCountingAction(source: .event, adsRemoved: store.adsRemovedEffective); dismiss()
                     }.disabled(event.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -1950,7 +1975,7 @@ struct AnniversaryEditView: View {
                         if let m = anniversary.reminderMinutes {
                             anniversary.reminderMinutes = min(max(m, 1), 10080)
                         }
-                        store.upsertAnniversary(anniversary); dismiss()
+                        store.upsertAnniversary(anniversary); AdsManager.shared.recordCountingAction(source: .anniversary, adsRemoved: store.adsRemovedEffective); dismiss()
                     }.disabled(anniversary.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
@@ -1982,9 +2007,9 @@ struct DiaryView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            BannerAdPlaceholder295().padding(.horizontal)  // v295 日記頂部廣告
             Text("📓 \(date.key)").font(.headline)
                 .foregroundColor(store.pageInk295(for: .diary))
+            BannerAdPlaceholder295().padding(.horizontal)  // v315 日記日期下面橫額
             ScrollView {
             VStack(spacing: 10) {
                 GeometryReader { geo295 in
@@ -2199,6 +2224,7 @@ struct DiaryView: View {
             store.data.diary[date.key] = text
         }
         store.setDiaryPhotos(photos, on: date)
+        AdsManager.shared.recordCountingAction(source: .diary, adsRemoved: store.adsRemovedEffective) // v315
     }
 }
 
@@ -2515,6 +2541,13 @@ struct VoiceAddView: View {
         p.isIncome = isIncome
         p.raw = raw
         store.saveParsed(p, as: kind)
+        // v315 語音確認儲存都計門檻(事件/記數/紀念日)
+        switch kind {
+        case .event: AdsManager.shared.recordCountingAction(source: .event, adsRemoved: store.adsRemovedEffective)
+        case .expense: AdsManager.shared.recordCountingAction(source: .expense, adsRemoved: store.adsRemovedEffective)
+        case .anniversary: AdsManager.shared.recordCountingAction(source: .anniversary, adsRemoved: store.adsRemovedEffective)
+        case .ambiguous: break
+        }
         dismiss()
     }
 }
