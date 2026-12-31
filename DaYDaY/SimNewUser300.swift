@@ -66,10 +66,18 @@ enum Sim300 {
         for rel in relativeFiles(under: root, excludingTop: excludingTop) {
             let src = root.appendingPathComponent(rel)
             let dst = dest.appendingPathComponent(rel)
-            try fm.createDirectory(at: dst.deletingLastPathComponent(),
-                                   withIntermediateDirectories: true)
-            if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
-            try fm.copyItem(at: src, to: dst)
+            // v314 背景圖檔唔存在就犧牲嗰張,跳過唔好成份快照失敗;
+            // 其他檔唔存在都跳過(列舉到但讀唔到),唔阻入測試模式。
+            guard fm.fileExists(atPath: src.path) else { continue }
+            do {
+                try fm.createDirectory(at: dst.deletingLastPathComponent(),
+                                       withIntermediateDirectories: true)
+                if fm.fileExists(atPath: dst.path) { try fm.removeItem(at: dst) }
+                try fm.copyItem(at: src, to: dst)
+            } catch {
+                if rel.lowercased().contains("background") { continue }
+                throw error
+            }
             sizes[rel] = fileSize(dst) ?? -1
         }
         return sizes

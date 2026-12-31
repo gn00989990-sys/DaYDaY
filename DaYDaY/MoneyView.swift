@@ -48,8 +48,8 @@ struct MoneyView: View {
                 switch tab {
                 case 0: ExpenseTab(month: month, onSaveHome: onSaveHome)
                 case 1: ShoppingTab()
-                case 2: FixedTab(month: month, tab313: $tab)
-                default: PayTab(month: month)
+                case 2: FixedTab(month: month)
+                default: PayTab(month: $month) // v314 人工頁自己上/下月
                 }
                 }
             }
@@ -547,12 +547,11 @@ struct ShoppingTab: View {
 struct FixedTab: View {
     @EnvironmentObject var store: Store
     let month: Date
-    // v313 當月記數 + 掣跳返記數頁輸入
-    @Binding var tab313: Int
     @State private var name = ""
     @State private var amountText = ""
     @State private var selectedTags313: Set<String> = []
     @State private var editing313: Expense? = nil
+    @State private var expanded314 = true // v314 當月記數-/+摺疊,預設開
 
     private var exps313: [Expense] { store.monthExpenses(month) }
     private func tagKey313(_ e: Expense) -> String {
@@ -592,6 +591,14 @@ struct FixedTab: View {
         // 按標籤統計/當月記數連+掣/支出種類/收入種類。
         // 每日總結唔搬嚟呢頁。
         List {
+            // v314 開支列表最頂每月總結
+            Section("📅 每月總結") {
+                let m = store.monthMoney(month)
+                statRow313("開支總計（日常+固定）", m.expense + m.fixed, bold: true)
+                statRow313("人工 + 收入", m.pay + m.income)
+                statRow313("結餘", m.net,
+                           color: m.net >= 0 ? .green : .red, bold: true)
+            }
             Section("📌 固定開支（每月）") {
                 ForEach(store.data.fixed) { item in
                     HStack { Text(item.name); Spacer()
@@ -665,23 +672,41 @@ struct FixedTab: View {
                     Spacer()
                     Button("全選") { selectedTags313 = Set(allTags313) }
                         .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color(hex: store.data.settings.themeHex).opacity(0.18))
+                        .clipShape(Capsule())
                     Button("清除") { selectedTags313 = [] }
                         .font(.caption.bold())
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(Capsule())
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3),
                           spacing: 6) {
                     ForEach(allTags313, id: \.self) { key in
                         let parts = key.split(separator: "|")
                         let label = "\(parts.first ?? "")·\(parts.last == "1" ? "收入" : "支出")"
-                        Text(label).font(.caption).padding(6)
+                        // v314 標籤掣突顯:揀中深色+粗邊+粗字,未揀淡啲
+                        Text(label)
+                            .font(selectedTags313.contains(key)
+                                  ? .caption.bold() : .caption)
+                            .padding(7)
                             .frame(maxWidth: .infinity)
                             .background(selectedTags313.contains(key)
                                 ? Color(hex: store.data.settings.themeHex)
-                                : Color(.secondarySystemBackground).opacity(0.65))
+                                : Color(.secondarySystemBackground).opacity(0.4))
                             .foregroundColor(selectedTags313.contains(key)
                                 ? Color(hex: store.data.settings.themeHex).readableTextColor
-                                : .primary)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                                : .secondary)
+                            .clipShape(RoundedRectangle(cornerRadius: 9))
+                            .overlay(RoundedRectangle(cornerRadius: 9)
+                                .stroke(selectedTags313.contains(key)
+                                        ? Color(hex: store.data.settings.themeHex)
+                                        : Color.secondary.opacity(0.25),
+                                        lineWidth: selectedTags313.contains(key) ? 2.5 : 1))
+                            .shadow(color: selectedTags313.contains(key)
+                                    ? Color(hex: store.data.settings.themeHex).opacity(0.45)
+                                    : .clear, radius: 4)
                             .onTapGesture {
                                 if selectedTags313.contains(key) {
                                     selectedTags313.remove(key)
@@ -724,6 +749,7 @@ struct FixedTab: View {
                 Text("🏷️ 按標籤統計")
             }
             Section {
+                if expanded314 {
                 ForEach(filtered313.sorted { $0.date > $1.date }) { e in
                     HStack {
                         Text(e.category)
@@ -745,15 +771,18 @@ struct FixedTab: View {
                         store.data.expenses.removeAll { $0.id == sorted[i].id }
                     }
                 }
+                }
             } header: {
                 HStack {
                     Text("🧾 當月記數")
                     Spacer()
-                    Button { tab313 = 0 } label: {
-                        Image(systemName: "plus.circle.fill")
+                    // v314 -收起/+開返,唔再飛去記數頁
+                    Button { withAnimation { expanded314.toggle() } } label: {
+                        Image(systemName: expanded314
+                              ? "minus.circle.fill" : "plus.circle.fill")
                             .font(.title2)
                     }
-                    .accessibilityLabel("新增記數")
+                    .accessibilityLabel(expanded314 ? "收起當月記數" : "開返當月記數")
                 }
             }
             Section("支出種類（撳種類睇嗰類紀錄）") {
@@ -796,47 +825,141 @@ struct FixedTab: View {
 
 struct PayTab: View {
     @EnvironmentObject var store: Store
-    let month: Date
+    // v314 人工·OT頁跟Android:上/下月、出糧/OT計糧估算卡、
+    // 本月互通總覽、+新增項目、設定人工/OT(輸入收喺入面)
+    @Binding var month: Date
     @State private var rowName = ""
     @State private var rowAmount = ""
     @State private var rowDeduction = false
+    @State private var showAdd314 = false
+    @State private var showSettings314 = false
+
+    private var shiftDays314: [(String, Int)] {
+        let cal = Calendar.hk
+        var counts: [String: Int] = [:]
+        if let range = cal.range(of: .day, in: .month, for: month),
+           let first = cal.date(from: cal.dateComponents([.year, .month], from: month)) {
+            for d in range {
+                counts[store.shift(on: first.adding(days: d - 1)), default: 0] += 1
+            }
+        }
+        return store.allShiftNames.map { ($0, counts[$0] ?? 0) }
+    }
+    private var shiftSubtotal314: Int {
+        shiftDays314.reduce(0) {
+            $0 + $1.1 * (store.data.pay.shiftPayCents[$1.0] ?? 0)
+        }
+    }
+    private var otTotal314: Int {
+        Int(Double(store.data.pay.otRateCents) * store.data.pay.otHours)
+    }
+
     var body: some View {
         List {
-            Section { OverviewCard(month: month) }
-            Section("人工設定") {
-                moneyField("月薪", Binding(get: { store.data.pay.monthlySalaryCents },
-                                           set: { store.data.pay.monthlySalaryCents = $0 }))
-                moneyField("OT 時薪", Binding(get: { store.data.pay.otRateCents },
-                                              set: { store.data.pay.otRateCents = $0 }))
+            Section {
+                Text("跟排班表計呢個月預計人工，同 OT 一齊計。")
+                    .font(.subheadline).foregroundColor(.secondary)
                 HStack {
-                    Text("本月 OT 小時"); Spacer()
-                    TextField("0", value: $store.data.pay.otHours, format: .number)
-                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    Button { month = month.adding(months: -1) } label: {
+                        Text("◀ 上個月").bold()
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Color(.secondarySystemBackground))
+                            .clipShape(Capsule())
+                    }.buttonStyle(.plain)
+                    Spacer()
+                    Text("\(Calendar.hk.component(.year, from: month))年\(Calendar.hk.component(.month, from: month))月")
+                        .bold()
+                    Spacer()
+                    Button { month = month.adding(months: 1) } label: {
+                        Text("下個月 ▶").bold()
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Color(.secondarySystemBackground))
+                            .clipShape(Capsule())
+                    }.buttonStyle(.plain)
                 }
             }
-            Section("每班人工（跟實際排班計）") {
-                ForEach(store.allShiftNames, id: \.self) { name in
-                    moneyField("\(store.data.settings.shiftDisplayNames[name] ?? name) 班", Binding(
-                        get: { store.data.pay.shiftPayCents[name] ?? 0 },
-                        set: { store.data.pay.shiftPayCents[name] = $0 }))
+            Section("💼 出糧 / OT 計糧（估算）") {
+                let pay = store.data.pay
+                Text(pay.monthlySalaryCents > 0
+                     ? "月薪：\(money(pay.monthlySalaryCents))"
+                     : "月薪：（未set月薪）").font(.subheadline)
+                ForEach(shiftDays314, id: \.0) { name, days in
+                    let per = pay.shiftPayCents[name] ?? 0
+                    Text(per > 0
+                         ? "\(store.data.settings.shiftDisplayNames[name] ?? name)班 × \(days) 日（每班 \(money(per))，小計 \(money(per * days))）"
+                         : "\(store.data.settings.shiftDisplayNames[name] ?? name)班 × \(days) 日（未set每班人工）")
+                        .font(.subheadline)
                 }
+                Text("班次人工小計：\(money(shiftSubtotal314))").font(.subheadline)
+                Text(pay.otRateCents > 0
+                     ? "OT：\(String(format: "%g", pay.otHours)) 小時 × \(money(pay.otRateCents)) = \(money(otTotal314))"
+                     : "OT：\(String(format: "%g", pay.otHours)) 小時（未set OT時薪）")
+                    .font(.subheadline)
+                Text("總計：月薪 \(money(pay.monthlySalaryCents)) + 班次人工 \(money(shiftSubtotal314)) + OT \(money(otTotal314))")
+                    .font(.subheadline)
+                Text("預計人工總數：\(money(store.monthMoney(month).pay))"
+                     + (pay.monthlySalaryCents == 0 && shiftSubtotal314 == 0
+                        ? "（set咗月薪或者每班人工先計到）" : ""))
+                    .bold().foregroundColor(.blue)
+                Text("只係估算，未計強積金、稅項等，以糧單為準。津貼、獎金、扣減可以自己加項目。")
+                    .font(.caption).foregroundColor(.secondary)
             }
-            Section("自訂項目") {
+            Section { OverviewCard(month: month) }
+            Section {
+                Button {
+                    withAnimation { showAdd314.toggle() }
+                } label: {
+                    Text("＋ 新增項目").bold().foregroundColor(.white)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color.blue)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
                 ForEach(store.data.pay.customRows) { row in
                     HStack {
                         Text(row.name); Spacer()
                         Text((row.isDeduction ? "-" : "+") + money(row.amountCents))
-                    }
+                    }.font(.subheadline)
                 }
                 .onDelete { store.data.pay.customRows.remove(atOffsets: $0) }
-                TextField("項目名（津貼／獎金／強積金扣減…）", text: $rowName)
-                TextField("金額", text: $rowAmount).keyboardType(.decimalPad)
-                Toggle("扣減項目", isOn: $rowDeduction)
+                if showAdd314 {
+                    TextField("項目名（津貼／獎金／強積金扣減…）", text: $rowName)
+                    TextField("金額", text: $rowAmount).keyboardType(.decimalPad)
+                    Toggle("扣減項目", isOn: $rowDeduction)
+                    Button {
+                        guard !rowName.isEmpty, let c = evalAmount(rowAmount) else { return }
+                        store.data.pay.customRows.append(PayRow(name: rowName, amountCents: c, isDeduction: rowDeduction))
+                        rowName = ""; rowAmount = ""; rowDeduction = false
+                        showAdd314 = false
+                    } label: { Text("＋ 新增項目").bold().foregroundColor(.red) }
+                }
                 Button {
-                    guard !rowName.isEmpty, let c = evalAmount(rowAmount) else { return }
-                    store.data.pay.customRows.append(PayRow(name: rowName, amountCents: c, isDeduction: rowDeduction))
-                    rowName = ""; rowAmount = ""; rowDeduction = false
-                } label: { Text("＋ 新增項目").bold().foregroundColor(.red) }
+                    withAnimation { showSettings314.toggle() }
+                } label: {
+                    Text("💼 設定人工 / OT").bold()
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Color(.secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
+            }
+            if showSettings314 {
+                Section("人工設定") {
+                    moneyField("月薪", Binding(get: { store.data.pay.monthlySalaryCents },
+                                               set: { store.data.pay.monthlySalaryCents = $0 }))
+                    moneyField("OT 時薪", Binding(get: { store.data.pay.otRateCents },
+                                                  set: { store.data.pay.otRateCents = $0 }))
+                    HStack {
+                        Text("本月 OT 小時"); Spacer()
+                        TextField("0", value: $store.data.pay.otHours, format: .number)
+                            .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                    }
+                }
+                Section("每班人工（跟實際排班計）") {
+                    ForEach(store.allShiftNames, id: \.self) { name in
+                        moneyField("\(store.data.settings.shiftDisplayNames[name] ?? name) 班", Binding(
+                            get: { store.data.pay.shiftPayCents[name] ?? 0 },
+                            set: { store.data.pay.shiftPayCents[name] = $0 }))
+                    }
+                }
             }
         }
         .pageList289() // v1-289 人工版List透明+卡半透明

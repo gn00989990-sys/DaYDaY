@@ -29,6 +29,33 @@ enum CurrentWeather290 {
         else { return nil }
         return String(format: "%.0f°", t)
     }
+    // v314 主頁天氣特效用真天氣碼(快取30分鐘)
+    static func fetchCode314() async -> Int? {
+        let d = UserDefaults.standard
+        let at = d.double(forKey: "dayday.weather.codeAt314")
+        if at > 0, Date().timeIntervalSince1970 - at < 1800,
+           let c = d.object(forKey: "dayday.weather.code314") as? Int {
+            return c
+        }
+        var lat = 22.3118, lon = 114.1700
+        if let la = d.object(forKey: "dayday.weather.lat290") as? Double,
+           let lo = d.object(forKey: "dayday.weather.lon290") as? Double {
+            lat = la; lon = lo
+        }
+        let urlStr = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)"
+            + "&current=weather_code&timezone=Asia%2FHong_Kong"
+        struct Resp: Decodable {
+            struct Cur: Decodable { let weather_code: Int }
+            let current: Cur
+        }
+        guard let url = URL(string: urlStr),
+              let (raw, _) = try? await URLSession.shared.data(from: url),
+              let decoded = try? JSONDecoder().decode(Resp.self, from: raw)
+        else { return d.object(forKey: "dayday.weather.code314") as? Int }
+        d.set(decoded.current.weather_code, forKey: "dayday.weather.code314")
+        d.set(Date().timeIntervalSince1970, forKey: "dayday.weather.codeAt314")
+        return decoded.current.weather_code
+    }
     static func fetchTempText() async -> String? {
         if let cached = cachedTempText() { return cached }
         let d = UserDefaults.standard

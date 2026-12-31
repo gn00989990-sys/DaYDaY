@@ -385,7 +385,7 @@ struct SettingsView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }.buttonStyle(.plain)
             NavigationLink {
-                List { toolboxHeader; supportSection }.homeList288()
+                List { supportSection }.homeList288() // v314 支持開發者刪無用工具箱
                     .navigationTitle("❤️ 支持開發者")
             } label: {
                 Text("💰\n支持開發者").font(.caption).bold().multilineTextAlignment(.center)
@@ -1002,10 +1002,9 @@ struct SettingsView: View {
                 supportButton("🍜 HK$38")
                 supportButton("🎁 HK$88")
             }
+            // v314 買咗先顯示「廣告已刪除」,未買顯示刪除廣告價錢
             if store.data.settings.adsRemoved {
                 Text("🚫 廣告已刪除").foregroundColor(.secondary)
-            } else if testAdRemoved {
-                Text("🚫 廣告已刪除（測試模式）").foregroundColor(.secondary)
             } else {
                 Button("🚫 刪除廣告 HK$78") { purchaseUnavailable() }
             }
@@ -1017,7 +1016,7 @@ struct SettingsView: View {
                 Text("🎉 已集齊 5 位：刪廣告半價 HK$39 資格已解鎖！集齊 10 位免費。")
                     .font(.caption).foregroundColor(.secondary)
             }
-            NavigationLink("🎁 推薦") { ReferralView() }
+            // v314 支持開發者入面多咗推薦,刪走(推薦留返設定頂部嗰粒)
         }
     }
 
@@ -1461,38 +1460,28 @@ struct CalendarImportView292: View {
 }
 
 // MARK: - Developer PIN (local, hashed; no hardcoded secret)
-/// First use sets a local developer PIN; only its SHA-256 hash is kept
-/// in UserDefaults. Two wrong entries exit the app (Android parity).
-/// There is deliberately no built-in/default password and no recovery:
-/// forgetting the PIN means the panel stays locked on this device.
+/// v314 密碼set死5623(用戶GM自己用,只得呢一個);
+/// 兩次入錯退出app(Android parity)。
 struct DevPINView: View {
     @Environment(\.dismiss) var dismiss
     var onSuccess: () -> Void
     @State private var pin = ""
-    @State private var confirmPin = ""
     @State private var error = ""
     @State private var wrongCount = 0
-    @AppStorage("dayday.devPinHash") private var storedHash = ""
-
-    private var isFirstUse: Bool { storedHash.isEmpty }
+    // v314 用戶定:開發者面板密碼set死5623,只得呢一個,
+    // 新戶口唔叫set密碼,其他用戶入唔到。
+    private let fixedPin314 = "5623"
 
     var body: some View {
         NavigationStack {
             Form {
-                Section(isFirstUse ? "首次使用：設定開發者 PIN" : "開發者專用") {
-                    SecureField(isFirstUse ? "設定 PIN（最少 4 位）" : "輸入 PIN",
-                                text: $pin)
+                Section("開發者專用") {
+                    SecureField("輸入密碼", text: $pin)
                         .keyboardType(.numberPad)
-                    if isFirstUse {
-                        SecureField("再輸入一次確認", text: $confirmPin)
-                            .keyboardType(.numberPad)
-                        Text("PIN 只會以雜湊保存喺呢部機，冇預設密碼，亦冇得找回，唔好唔記得。")
-                            .font(.caption).foregroundColor(.secondary)
-                    }
                     if !error.isEmpty {
                         Text(error).font(.caption).foregroundColor(.red)
                     }
-                    Button(isFirstUse ? "設定並進入" : "進入") { submit() }
+                    Button("進入") { submit() }
                         .disabled(pin.count < 4)
                 }
             }
@@ -1506,19 +1495,8 @@ struct DevPINView: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func hash(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8))
-            .map { String(format: "%02x", $0) }.joined()
-    }
     private func submit() {
-        if isFirstUse {
-            guard pin == confirmPin else { error = "兩次 PIN 唔一樣"; return }
-            storedHash = hash(pin)
-            dismiss()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onSuccess() }
-            return
-        }
-        if hash(pin) == storedHash {
+        if pin == fixedPin314 {
             dismiss()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onSuccess() }
         } else {
@@ -1542,6 +1520,7 @@ struct DeveloperPanelView: View {
     @State private var notice = ""
     // v300 模擬新用戶:開始雙重確認
     @State private var simConfirmStep300 = 0
+    @AppStorage("dayday.weatherFxPreview314") private var weatherFxPreview314 = "" // v314
     @State private var simError300: String? = nil
 
     var body: some View {
@@ -1569,6 +1548,22 @@ struct DeveloperPanelView: View {
                         Text("入測試前會快照成份原有資料並驗證，測試期間雲端/推薦停用；結束測試還原返，測試期間改嘅嘢唔保留。")
                             .font(.caption).foregroundColor(.secondary)
                     }
+                }
+                // v314 天氣特效預覽:撳完閂面板返主頁即時睇
+                Section("🌦️ 天氣特效預覽") {
+                    HStack(spacing: 10) {
+                        Button("☀️ 晴") { weatherFxPreview314 = "sunny"; dismiss() }
+                        Button("🌧️ 雨") { weatherFxPreview314 = "rain"; dismiss() }
+                        Button("❄️ 雪") { weatherFxPreview314 = "snow"; dismiss() }
+                    }
+                    .buttonStyle(.bordered)
+                    HStack(spacing: 10) {
+                        Button("跟真天氣") { weatherFxPreview314 = ""; dismiss() }
+                        Button("閂特效") { weatherFxPreview314 = "none"; dismiss() }
+                    }
+                    .buttonStyle(.bordered)
+                    Text("而家預覽：\(weatherFxPreview314.isEmpty ? "跟真天氣" : weatherFxPreview314)")
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
                     HStack {

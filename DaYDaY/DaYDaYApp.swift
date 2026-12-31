@@ -28,6 +28,9 @@ struct ContentView: View {
     @AppStorage("uiSetupDone") private var uiSetupDone = false
     // App lock (Face ID / passcode), relock after 10s in background.
     @State private var locked = false
+    // v314 天氣特效:預覽(開發者面板)優先,冇預覽跟真天氣碼
+    @AppStorage("dayday.weatherFxPreview314") private var weatherFxPreview314 = ""
+    @State private var weatherCode314: Int? = nil
     @State private var backgroundAt: Date? = nil
     @State private var authenticating = false
 
@@ -62,6 +65,9 @@ struct ContentView: View {
             }
             .frame(maxWidth: 560)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // v314 主頁天氣特效(雨/雪/晴),唔阻觸摸
+            WeatherFxOverlay314(kind: weatherFxKind314)
+                .ignoresSafeArea().allowsHitTesting(false)
             if locked && store.data.settings.appLockEnabled {
                 lockScreen
             }
@@ -74,6 +80,8 @@ struct ContentView: View {
         .foregroundColor(store.data.settings.fluorescentEnabled
             ? Color(hex: store.data.settings.fluorescentHex) : nil)
         .onAppear {
+            KeyboardDismiss314.shared.install() // v314 撳空白閂鍵盤(全app)
+            Task { weatherCode314 = await CurrentWeather290.fetchCode314() }
             // v299 新手教學：舊用戶（已揀語言）當全部睇咗唔彈返晒，
             // 新安裝（未揀語言）唔標記，之後逐個首次觸發
             TutorialStore299.checkExistingUser299(
@@ -111,6 +119,28 @@ struct ContentView: View {
                 .hidden289(showMemo289)
             MemoView(showMemo289: $showMemo289)
                 .hidden289(!showMemo289)
+        }
+    }
+
+    private var weatherFxKind314: WeatherFxKind314 {
+        switch weatherFxPreview314 {
+        case "sunny": return .sunny
+        case "rain": return .rain
+        case "snow": return .snow
+        case "none": return .none
+        default: break
+        }
+        guard store.data.settings.weatherEffects,
+              let code = weatherCode314 else { return .none }
+        switch code {
+        case 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99:
+            return .rain
+        case 71, 73, 75, 77, 85, 86:
+            return .snow
+        case 0, 1:
+            return .sunny
+        default:
+            return .none
         }
     }
 
@@ -275,6 +305,118 @@ struct UiSetupView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal, 32)
             Spacer()
+        }
+    }
+}
+
+// v314 撳空白位置閂鍵盤(全app,包括sheet):window手勢,
+// 撳輸入框本身唔觸發,撳其他位收鍵盤,唔取消原本觸摸(掣照撳到)。
+final class KeyboardDismiss314: NSObject, UIGestureRecognizerDelegate {
+    static let shared = KeyboardDismiss314()
+    private var installed = false
+    func install() {
+        guard !installed else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.installed,
+                  let window = UIApplication.shared.connectedScenes
+                    .compactMap({ $0 as? UIWindowScene })
+                    .flatMap({ $0.windows }).first(where: { $0.isKeyWindow })
+            else { return }
+            let tap = UITapGestureRecognizer(target: self,
+                                             action: #selector(self.dismissKeyboard))
+            tap.cancelsTouchesInView = false
+            tap.delegate = self
+            window.addGestureRecognizer(tap)
+            self.installed = true
+        }
+    }
+    @objc private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder), to: nil,
+            from: nil, for: nil)
+    }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldReceive touch: UITouch) -> Bool {
+        var view = touch.view
+        while let v = view {
+            if v is UITextField || v is UITextView { return false }
+            view = v.superview
+        }
+        return true
+    }
+}
+
+// v314 主頁天氣特效:Canvas粒子,雨線/雪花/晴天光芒,唔阻觸摸。
+enum WeatherFxKind314 { case none, sunny, rain, snow }
+struct WeatherFxOverlay314: View {
+    let kind: WeatherFxKind314
+    var body: some View {
+        if kind != .none {
+            TimelineView(.animation) { timeline in
+                Canvas { ctx, size in
+                    let t = timeline.date.timeIntervalSinceReferenceDate
+                    switch kind {
+                    case .rain:
+                        for i in 0..<90 {
+                            let seed = Double(i) * 37.7
+                            let x = (seed.truncatingRemainder(dividingBy: 100) / 100)
+                                * size.width
+                            let speed = 420.0 + Double(i % 5) * 60
+                            let y = (t * speed + seed * 13)
+                                .truncatingRemainder(dividingBy: size.height + 40) - 20
+                            var path = Path()
+                            path.move(to: CGPoint(x: x, y: y))
+                            path.addLine(to: CGPoint(x: x - 4, y: y + 16))
+                            ctx.stroke(path,
+                                       with: .color(.blue.opacity(0.45)),
+                                       lineWidth: 1.6)
+                        }
+                    case .snow:
+                        for i in 0..<70 {
+                            let seed = Double(i) * 53.3
+                            let baseX = (seed.truncatingRemainder(dividingBy: 100) / 100)
+                                * size.width
+                            let x = baseX + sin(t * 0.9 + seed) * 18
+                            let speed = 36.0 + Double(i % 4) * 14
+                            let y = (t * speed + seed * 7)
+                                .truncatingRemainder(dividingBy: size.height + 20) - 10
+                            let r = 2.0 + Double(i % 3)
+                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y,
+                                                            width: r * 2, height: r * 2)),
+                                     with: .color(.white.opacity(0.85)))
+                        }
+                    case .sunny:
+                        let cx = size.width - 64, cy = 96.0
+                        for i in 0..<12 {
+                            let angle = t * 0.25 + Double(i) * .pi / 6
+                            var path = Path()
+                            path.move(to: CGPoint(x: cx + cos(angle) * 34,
+                                                  y: cy + sin(angle) * 34))
+                            path.addLine(to: CGPoint(x: cx + cos(angle) * 52,
+                                                     y: cy + sin(angle) * 52))
+                            ctx.stroke(path,
+                                       with: .color(.orange.opacity(0.55)),
+                                       lineWidth: 3)
+                        }
+                        ctx.fill(Path(ellipseIn: CGRect(x: cx - 28, y: cy - 28,
+                                                        width: 56, height: 56)),
+                                 with: .color(.yellow.opacity(0.75)))
+                        for i in 0..<24 {
+                            let seed = Double(i) * 41.9
+                            let x = (seed.truncatingRemainder(dividingBy: 100) / 100)
+                                * size.width
+                            let y = ((seed * 3).truncatingRemainder(dividingBy: 100) / 100)
+                                * size.height * 0.6
+                            let tw = 0.35 + 0.65 * abs(sin(t * 1.6 + seed))
+                            ctx.fill(Path(ellipseIn: CGRect(x: x, y: y,
+                                                            width: 4, height: 4)),
+                                     with: .color(.yellow.opacity(tw * 0.8)))
+                        }
+                    case .none:
+                        break
+                    }
+                }
+            }
         }
     }
 }
