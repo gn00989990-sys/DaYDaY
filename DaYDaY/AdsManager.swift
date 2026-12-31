@@ -7,25 +7,20 @@ import GoogleMobileAds
 
 // MARK: - v315 真廣告(用戶定:iOS 得佢用,照用真廣告,唔用假廣告)
 //
-// ⚠️ 未填 iOS AdMob ID:code 入面冇現成 iOS App ID / 廣告單位 ID,
-// Android ID 唔可以用喺 iOS,唔可以作 ID。所以下面三個 ID 留空
-// 標明 TODO,填返真 ID 之前唔會出廣告(亦唔會出假廣告頂替)。
-// 填 ID 步驟:
-//   1. AdMob 後台加 iOS app「DaYDaY」(bundle com.dayday.sang),
-//      開全畫面單位 + 橫額單位,攞 App ID(ca-app-pub-…~…)同
-//      兩個單位 ID(ca-app-pub-…/…)。
-//   2. 填入下面 iosAppID / iosInterstitialUnitID / iosBannerUnitID。
-//   3. Info.plist 加 GADApplicationIdentifier = App ID,加
-//      SKAdNetworkItems(跟 Google iOS 文件抄)。
+// v318 已填真 iOS AdMob ID(用戶2026-12-31喺AdMob開iOS app
+// 「DaYDaY」+全畫面單位+橫額單位後提供)。Info.plist已加
+// GADApplicationIdentifier同SKAdNetworkItems(Google官方名單)。
 // Google Mobile Ads SDK 已用 Swift Package 駁入 project.pbxproj(13.0.0起,
 // code用SDK12+無GAD前綴Swift名;v315鎖11.0.0係compile fail根源),
 // ID 齊先會 start SDK(冇 App ID 就 start 會 crash,所以有 guard)。
+// AdMob app未上架屬「需審核」,廣告放送受限、新單位可能要等幾小時
+// 先有填充,冇廣告出唔代表ID錯。千祈唔好撳自己廣告。
 enum AdsConfig {
     static let realAdsEnabled = true
-    // TODO(v315):填真 iOS AdMob ID,唔好填 Android ID / 作 ID
-    static let iosAppID = ""              // ca-app-pub-…~…
-    static let iosInterstitialUnitID = "" // ca-app-pub-…/… 全畫面
-    static let iosBannerUnitID = ""       // ca-app-pub-…/… 橫額
+    // v318 真 iOS AdMob ID(用戶提供,唔好換Android ID)
+    static let iosAppID = "ca-app-pub-7436574422631811~8343711525"              // ca-app-pub-…~…
+    static let iosInterstitialUnitID = "ca-app-pub-7436574422631811/4021323132" // ca-app-pub-…/… 全畫面
+    static let iosBannerUnitID = "ca-app-pub-7436574422631811/1699100489"       // ca-app-pub-…/… 橫額
 
     static let settingsCooldown: TimeInterval = 120  // v315 入設定120秒唔再出
     static let countingThresholds = [15, 13, 10, 8, 6, 5] // 之後停喺5
@@ -174,8 +169,8 @@ private struct BannerRepresentable315: UIViewRepresentable {
 }
 #endif
 
-/// v315 橫額廣告:買咗去廣告唔顯示;ID 未填顯示標明未填ID嘅廣告位
-/// (唔扮真廣告);ID 齊出真 AdMob 橫額。
+/// v315 橫額廣告:買咗去廣告唔顯示;v318 ID已填,出真 AdMob 橫額;
+/// placeholder淨係config出事/SDK唔存在嗰陣先顯示,唔扮真廣告。
 struct BannerAdView315: View {
     let adsRemoved: Bool
     var body: some View {
@@ -197,7 +192,7 @@ struct BannerAdView315: View {
                 .foregroundColor(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
             Spacer()
-            Text("橫額廣告位（未填 iOS AdMob ID）")
+            Text("橫額廣告位")
                 .font(.caption).foregroundColor(.secondary)
             Spacer()
         }
@@ -207,6 +202,6 @@ struct BannerAdView315: View {
         .overlay(RoundedRectangle(cornerRadius: 8)
             .stroke(Color.secondary.opacity(0.35)))
         .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityLabel("廣告位未填ID")
+        .accessibilityLabel("廣告位")
     }
 }
