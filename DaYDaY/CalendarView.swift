@@ -2533,10 +2533,15 @@ struct MemoView: View {
             // 跟主頁同一張背景圖/底色;List透明、卡半透明
             ZStack {
                 PageBackgroundView(page: .memo)
-                VStack {
+                // v313 備忘頁切換掣跟月曆頁同位:月曆頁唔郁,
+                // 備忘頁收埋導航欄(月曆頁本身navigationBarHidden),
+                // 再留返同月曆header一樣高嘅空位先出切換條,
+                // 兩頁㩒切換掣唔會跳位。header高:膠囊字fs15
+                // +上下padding10,年月字fs20;大UI(>=1.05)分兩行+6。
+                VStack(spacing: 6) {
+                Color.clear.frame(height: memoHeaderSpacer313)
                 if let showMemo289 {
                     HomeSwitchBar289(showMemo: showMemo289)
-                        .padding(.top, 6)
                 }
                 Picker("篩選", selection: $filter) {
                     ForEach(["全部", "★重要", "☑代辦", "🎂紀念日", "🛒購物"], id: \.self) { Text($0).tag($0) }
@@ -2583,13 +2588,16 @@ struct MemoView: View {
                 .pageList289()
                 }
             }
-            .navigationTitle(store.t("memo"))
-            .navigationBarTitleDisplayMode(.inline)
-            // v1-289 導航欄底透明,背景圖透到上頂
-            .toolbarBackground(.hidden, for: .navigationBar)
+            // v313 跟月曆頁一樣收埋導航欄,切換掣先同位
+            .navigationBarHidden(true)
             .sheet(item: $editing) { e in EventEditView(event: e, isNew: false) }
             .sheet(item: $editingAnniv) { a in AnniversaryEditView(anniversary: a, isNew: false) }
         }
+    }
+    private var memoHeaderSpacer313: CGFloat {
+        let scale = CGFloat(min(max(store.data.settings.uiScale, 0.8), 2.0))
+        let row = max(20 * scale * 1.2, 15 * scale * 1.2 + 10)
+        return store.data.settings.uiScale >= 1.05 ? row * 2 + 6 : row
     }
     private var filtered: [CalEvent] {
         var evs = store.data.events.filter { $0.end >= Date().dayStart.adding(days: -7) } // v1-274 已過去超過7日隱藏唔刪

@@ -48,7 +48,7 @@ struct MoneyView: View {
                 switch tab {
                 case 0: ExpenseTab(month: month, onSaveHome: onSaveHome)
                 case 1: ShoppingTab()
-                case 2: FixedTab(month: month)
+                case 2: FixedTab(month: month, tab313: $tab)
                 default: PayTab(month: month)
                 }
                 }
@@ -100,6 +100,8 @@ struct ExpenseTab: View {
     var body: some View {
         List {
             Section("新增紀錄") {
+                // v313 日期自己一行,擺支出/收入上面
+                DatePicker("日期", selection: $date, displayedComponents: .date)
                 Picker("", selection: $isIncome) {
                     Text("支出").tag(false); Text("收入").tag(true)
                 }.pickerStyle(.segmented)
@@ -132,7 +134,6 @@ struct ExpenseTab: View {
                 }
                 Text("長按自訂種類可編輯／刪除").font(.caption2).foregroundColor(.secondary)
                 TextField("內容（選填）", text: $note)
-                DatePicker("日期", selection: $date, displayedComponents: .date)
                 if !saveError.isEmpty {
                     Text(saveError).font(.caption).foregroundColor(.red)
                 }
@@ -160,39 +161,7 @@ struct ExpenseTab: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .disabled(!canSave)
             }
-            Section { OverviewCard(month: month) }
-            Section("本月統計") {
-                let exps = store.monthExpenses(month)
-                let out = exps.filter { !$0.isIncome }.reduce(0) { $0 + $1.amountCents }
-                let inc = exps.filter { $0.isIncome }.reduce(0) { $0 + $1.amountCents }
-                Text("總支出 \(money(out)) · 總收入 \(money(inc)) · 淨額 \(money(inc - out))")
-                ForEach(categoryTotals(exps), id: \.0) { name, total in
-                    HStack {
-                        Text(name); Spacer(); Text(money(total))
-                        if out > 0 { Text("\(total * 100 / max(out, 1))%").foregroundColor(.secondary) }
-                    }.font(.subheadline)
-                }
-            }
-            Section("本月紀錄") {
-                ForEach(store.monthExpenses(month).sorted { $0.date > $1.date }) { e in
-                    HStack {
-                        Text(e.category)
-                        VStack(alignment: .leading) {
-                            Text(e.note.isEmpty ? e.category : e.note)
-                            Text(e.date.key).font(.caption2).foregroundColor(.secondary)
-                        }
-                        Spacer()
-                        Text((e.isIncome ? "+" : "-") + money(e.amountCents))
-                            .foregroundColor(e.isIncome ? .green : .red)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { editing = e }
-                }
-                .onDelete { idx in
-                    let sorted = store.monthExpenses(month).sorted { $0.date > $1.date }
-                    for i in idx { store.data.expenses.removeAll { $0.id == sorted[i].id } }
-                }
-            }
+            // v313 本月互通總覽/本月統計/本月紀錄搬去每月開支頁,記數頁淨輸入
         }
         .pageList289() // v1-289 記數版List透明+卡半透明,背景圖透出
         .sheet(item: $editing) { e in ExpenseEditView(expense: e) }
@@ -578,47 +547,250 @@ struct ShoppingTab: View {
 struct FixedTab: View {
     @EnvironmentObject var store: Store
     let month: Date
+    // v313 當月記數 + 掣跳返記數頁輸入
+    @Binding var tab313: Int
     @State private var name = ""
     @State private var amountText = ""
+    @State private var selectedTags313: Set<String> = []
+    @State private var editing313: Expense? = nil
+
+    private var exps313: [Expense] { store.monthExpenses(month) }
+    private func tagKey313(_ e: Expense) -> String {
+        e.category + "|" + (e.isIncome ? "1" : "0")
+    }
+    private var allTags313: [String] {
+        Array(Set(exps313.map { tagKey313($0) })).sorted()
+    }
+    private var filtered313: [Expense] {
+        selectedTags313.isEmpty ? exps313
+            : exps313.filter { selectedTags313.contains(tagKey313($0)) }
+    }
+    private func totals313(_ list: [Expense]) -> (out: Int, inc: Int) {
+        (list.filter { !$0.isIncome }.reduce(0) { $0 + $1.amountCents },
+         list.filter { $0.isIncome }.reduce(0) { $0 + $1.amountCents })
+    }
+    private func kindTotals313(income: Bool) -> [(String, Int)] {
+        var dict: [String: Int] = [:]
+        for e in exps313 where e.isIncome == income {
+            dict[e.category, default: 0] += e.amountCents
+        }
+        return dict.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+    }
+    private func statRow313(_ label: String, _ cents: Int,
+                            color: Color = .primary, bold: Bool = false) -> some View {
+        HStack {
+            Text(label).fontWeight(bold ? .bold : .regular)
+            Spacer()
+            Text(money(cents)).fontWeight(bold ? .bold : .regular)
+                .foregroundColor(color)
+        }.font(.subheadline)
+    }
+
     var body: some View {
+        // v313 每月開支頁淨要八組,每組一次唔重覆:
+        // 固定開支/開支列表/成個月統計/本月互通總覽/
+        // 按標籤統計/當月記數連+掣/支出種類/收入種類。
+        // 每日總結唔搬嚟呢頁。
         List {
-            Section { OverviewCard(month: month) }
-            Section("固定每月開支") {
+            Section("📌 固定開支（每月）") {
                 ForEach(store.data.fixed) { item in
-                    HStack { Text(item.name); Spacer(); Text(money(item.amountCents)) }
+                    HStack { Text(item.name); Spacer()
+                        Text(money(item.amountCents)).foregroundColor(.red) }
+                        .font(.subheadline)
                 }
                 .onDelete { store.data.fixed.remove(atOffsets: $0) }
-                Text("固定開支總數 \(money(store.data.fixed.reduce(0) { $0 + $1.amountCents }))").bold()
-            }
-            Section("新增（例如供樓／停車場／電費）") {
-                TextField("名稱", text: $name)
+                statRow313("固定開支總數",
+                           store.data.fixed.reduce(0) { $0 + $1.amountCents },
+                           bold: true)
+                TextField("名稱（例如供樓／停車場／電費）", text: $name)
                 TextField("金額", text: $amountText).keyboardType(.decimalPad)
                 Button {
                     guard !name.isEmpty, let c = evalAmount(amountText) else { return }
                     store.data.fixed.append(FixedItem(name: name, amountCents: c))
                     name = ""; amountText = ""
-                } label: { Text("加入").bold().foregroundColor(.red) }
+                } label: { Text("＋ 新增固定開支").bold().foregroundColor(.red) }
             }
-            Section("預算上限") {
+            Section("💸 開支列表") {
+                let m = store.monthMoney(month)
+                statRow313("固定開支總數", m.fixed)
+                statRow313("本月日常支出", m.expense)
+                statRow313("開支總計", m.expense + m.fixed, bold: true)
+                statRow313("本月收入", m.income)
+                statRow313("本月人工", m.pay)
+                statRow313("人工 + 收入", m.pay + m.income)
+                statRow313("結餘", m.net,
+                           color: m.net >= 0 ? .green : .red, bold: true)
                 HStack {
-                    Text("每月上限")
+                    Text("每月預算上限")
                     Spacer()
                     TextField("0 = 不設", value: Binding(
                         get: { Double(store.data.pay.budgetCapCents) / 100 },
                         set: { store.data.pay.budgetCapCents = Int($0 * 100) }),
-                        format: .number).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                }
-                let m = store.monthMoney(month)
-                let total = m.expense + m.fixed
+                        format: .number).keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                }.font(.subheadline)
                 if store.data.pay.budgetCapCents > 0 {
+                    let total = m.expense + m.fixed
                     Text(total > store.data.pay.budgetCapCents
                          ? "⚠️ 已超支 \(money(total - store.data.pay.budgetCapCents))"
                          : "仲剩 \(money(store.data.pay.budgetCapCents - total))")
+                        .font(.subheadline)
                         .foregroundColor(total > store.data.pay.budgetCapCents ? .red : .green)
+                } else {
+                    Text("未設定預算上限。Set 個每月上限，呢度會顯示用咗幾多、剩幾多。")
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            Section("📊 成個月統計") {
+                let t = totals313(exps313)
+                statRow313("總支出", t.out, color: .red)
+                statRow313("總收入", t.inc, color: .green)
+                statRow313("淨額", t.inc - t.out,
+                           color: t.inc - t.out >= 0 ? .green : .red, bold: true)
+                let cal = Calendar.hk
+                let daysInMonth = cal.range(of: .day, in: .month, for: month)?.count ?? 30
+                let isCurrent = cal.isDate(month, equalTo: Date(), toGranularity: .month)
+                let elapsed = isCurrent ? max(cal.component(.day, from: Date()), 1)
+                                        : daysInMonth
+                Text("紀錄：\(exps313.count) 筆 · 每日平均支出：\(money(t.out / elapsed))（計到今日）")
+                    .font(.subheadline)
+            }
+            Section { OverviewCard(month: month) }
+            Section {
+                // v313 按標籤統計同其他統計同一款(Section+subheadline行),
+                // 揀邊隻標籤淨睇邊隻,可多選;冇揀顯示全部。
+                HStack {
+                    Text("揀標籤可單選或者多選，即時計總和；冇揀就顯示全部。")
+                        .font(.caption).foregroundColor(.secondary)
+                    Spacer()
+                    Button("全選") { selectedTags313 = Set(allTags313) }
+                        .font(.caption.bold())
+                    Button("清除") { selectedTags313 = [] }
+                        .font(.caption.bold())
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3),
+                          spacing: 6) {
+                    ForEach(allTags313, id: \.self) { key in
+                        let parts = key.split(separator: "|")
+                        let label = "\(parts.first ?? "")·\(parts.last == "1" ? "收入" : "支出")"
+                        Text(label).font(.caption).padding(6)
+                            .frame(maxWidth: .infinity)
+                            .background(selectedTags313.contains(key)
+                                ? Color(hex: store.data.settings.themeHex)
+                                : Color(.secondarySystemBackground).opacity(0.65))
+                            .foregroundColor(selectedTags313.contains(key)
+                                ? Color(hex: store.data.settings.themeHex).readableTextColor
+                                : .primary)
+                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .onTapGesture {
+                                if selectedTags313.contains(key) {
+                                    selectedTags313.remove(key)
+                                } else { selectedTags313.insert(key) }
+                            }
+                    }
+                }
+                let all = totals313(exps313)
+                let sel = totals313(filtered313)
+                Text(selectedTags313.isEmpty ? "未揀標籤，顯示全部"
+                     : "已揀 \(selectedTags313.count) 隻標籤")
+                    .font(.subheadline)
+                statRow313("標籤支出總和", sel.out, color: .red)
+                if all.out > 0 {
+                    Text("佔本月支出 \(String(format: "%.1f", Double(sel.out) * 100 / Double(all.out)))%")
+                        .font(.caption).foregroundColor(.red)
+                }
+                statRow313("標籤收入總和", sel.inc, color: .green)
+                if all.inc > 0 {
+                    Text("佔本月收入 \(String(format: "%.1f", Double(sel.inc) * 100 / Double(all.inc)))%")
+                        .font(.caption).foregroundColor(.green)
+                }
+                Text("共 \(filtered313.count) 筆").font(.subheadline)
+                ForEach(allTags313.filter {
+                    selectedTags313.isEmpty || selectedTags313.contains($0)
+                }, id: \.self) { key in
+                    let list = exps313.filter { tagKey313($0) == key }
+                    let total = list.reduce(0) { $0 + $1.amountCents }
+                    let income = key.hasSuffix("|1")
+                    let base = income ? all.inc : all.out
+                    HStack {
+                        Text("\(key.split(separator: "|").first ?? "")·\(income ? "收入" : "支出")（\(list.count) 筆）")
+                        Spacer()
+                        Text((income ? "+" : "-") + money(total)
+                             + (base > 0 ? "（\(String(format: "%.1f", Double(total) * 100 / Double(base)))%）" : ""))
+                            .foregroundColor(income ? .green : .red)
+                    }.font(.subheadline)
+                }
+            } header: {
+                Text("🏷️ 按標籤統計")
+            }
+            Section {
+                ForEach(filtered313.sorted { $0.date > $1.date }) { e in
+                    HStack {
+                        Text(e.category)
+                        VStack(alignment: .leading) {
+                            Text(e.note.isEmpty ? e.category : e.note)
+                            Text(e.date.key).font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        Text((e.isIncome ? "+" : "-") + money(e.amountCents))
+                            .foregroundColor(e.isIncome ? .green : .red)
+                    }.font(.subheadline)
+                    .contentShape(Rectangle())
+                    .onTapGesture { editing313 = e }
+                }
+                .onDelete { idx in
+                    let sorted = filtered313.sorted { $0.date > $1.date }
+                    for i in idx {
+                        store.data.expenses.removeAll { $0.id == sorted[i].id }
+                    }
+                }
+            } header: {
+                HStack {
+                    Text("🧾 當月記數")
+                    Spacer()
+                    Button { tab313 = 0 } label: {
+                        Image(systemName: "plus.circle.fill")
+                            .font(.title2)
+                    }
+                    .accessibilityLabel("新增記數")
+                }
+            }
+            Section("支出種類（撳種類睇嗰類紀錄）") {
+                let total = totals313(exps313).out
+                ForEach(kindTotals313(income: false), id: \.0) { name, cents in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(name); Spacer()
+                            Text(money(cents)
+                                 + (total > 0 ? "（\(String(format: "%.1f", Double(cents) * 100 / Double(total)))%）" : ""))
+                        }.font(.subheadline)
+                        ProgressView(value: total > 0 ? Double(cents) / Double(total) : 0)
+                            .tint(.blue)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedTags313 = [name + "|0"] }
+                }
+            }
+            Section("收入種類（撳種類睇嗰類紀錄）") {
+                let total = totals313(exps313).inc
+                ForEach(kindTotals313(income: true), id: \.0) { name, cents in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(name); Spacer()
+                            Text(money(cents)
+                                 + (total > 0 ? "（\(String(format: "%.1f", Double(cents) * 100 / Double(total)))%）" : ""))
+                        }.font(.subheadline)
+                        ProgressView(value: total > 0 ? Double(cents) / Double(total) : 0)
+                            .tint(.green)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { selectedTags313 = [name + "|1"] }
                 }
             }
         }
         .pageList289() // v1-289 每月開支版List透明+卡半透明
+        .sheet(item: $editing313) { e in ExpenseEditView(expense: e) }
     }
 }
 
