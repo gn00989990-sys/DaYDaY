@@ -17,7 +17,8 @@ import GoogleMobileAds
 //   2. 填入下面 iosAppID / iosInterstitialUnitID / iosBannerUnitID。
 //   3. Info.plist 加 GADApplicationIdentifier = App ID,加
 //      SKAdNetworkItems(跟 Google iOS 文件抄)。
-// Google Mobile Ads SDK 已用 Swift Package 駁入 project.pbxproj,
+// Google Mobile Ads SDK 已用 Swift Package 駁入 project.pbxproj(13.0.0起,
+// code用SDK12+無GAD前綴Swift名;v315鎖11.0.0係compile fail根源),
 // ID 齊先會 start SDK(冇 App ID 就 start 會 crash,所以有 guard)。
 enum AdsConfig {
     static let realAdsEnabled = true
@@ -152,6 +153,7 @@ final class AdsManager {
 }
 
 #if canImport(GoogleMobileAds)
+@MainActor // v317 SDK13 delegate方法係NS_SWIFT_UI_ACTOR
 private final class AdsDelegate315: NSObject, FullScreenContentDelegate {
     var onDismiss: (() -> Void)?
     func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) { onDismiss?() }
